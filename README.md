@@ -6,6 +6,18 @@ date-shaped path, where `/2026/12/09/` comes out as `/2026-12-09/` and the link
 temperature 0 doesn't either. It shows up in final replies and, worse, in
 tool-call arguments: the agent fetches the wrong URL.
 
+Seen with:
+
+- **qwen3.8-flash-next** on vLLM (measured, 40 runs per case: 20 direct, 20 via
+  the restore proxy, the proxy runs counted from its logged repairs): the hyphen
+  form in 2 of 40 "repeat this URL" runs and in 4 of 40 agent turns that had to
+  pass a search-result URL into a fetch tool.
+- **Qwen4-35B-A3B** on Strata (GGUF UD-IQ4_XS) and SGLang (NVFP4), at temperatures
+  1.0, 0.5 and 0, as
+  [reported on r/LocalLLM](https://www.reddit.com/r/LocalLLM/comments/1yh2o74/qwen435ba3b_silently_turns_20261209_into_20261209/).
+
+Other models may do the same.
+
 This package puts the URL back. It knows which URLs the conversation actually
 contains, and when the model writes one that differs only by date separators,
 it restores the original spelling.
