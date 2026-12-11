@@ -1,9 +1,10 @@
-"""OpenAI-compatible reverse proxy that repairs date-slash URL rewrites.
+"""Reverse proxy for OpenAI- and Anthropic-style APIs that repairs date-slash URL rewrites.
 
     agent ──> url-date-slash-restore-proxy ──> vLLM / SGLang / llama.cpp / any /v1 server
 
-POST .../chat/completions is repaired (plain and streamed): the URLs in the
-request's messages are the sources, and the response's content and tool-call
+POST .../chat/completions (OpenAI Chat Completions) and POST .../messages
+(Anthropic Messages) are repaired, plain and streamed: the URLs in the
+request's messages are the sources, and the response's text and tool-call
 arguments are restored against them. Every other request is passed through
 untouched. Nothing is stored between requests.
 
@@ -24,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from aiohttp import ClientSession, ClientTimeout, web
 
+from .anthropic_compat import AnthropicStreamRepairer, index_anthropic_request, repair_message
 from .openai_compat import StreamRepairer, index_messages, repair_completion
 
 logger = logging.getLogger("url_date_slash_restore.proxy")
@@ -62,8 +64,18 @@ class _Log:
             logger.warning("could not write %s", self.path, exc_info=True)
 
 
-def _is_chat(request: web.Request) -> bool:
-    return request.method == "POST" and request.path.rstrip("/").endswith("/chat/completions")
+def _api(request: web.Request) -> Optional[str]:
+    """"chat" for Chat Completions, "anthropic" for Messages, else None (pass through)."""
+    if request.method != "POST":
+        return None
+    path = request.path.rstrip("/")
+    if path.endswith("/chat/completions"):
+        return "chat"
+    # Anthropic clients always call {base}/v1/messages. Not /v1/messages/count_tokens,
+    # nor other "*/messages" APIs such as OpenAI Assistants' /v1/threads/{id}/messages.
+    if path.endswith("/v1/messages"):
+        return "anthropic"
+    return None
 
 
 async def _sse_lines(resp):
@@ -96,7 +108,8 @@ def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
             url = upstream[:-3] + request.rel_url.path_qs  # accept both styles of --upstream
 
         payload: Optional[Dict[str, Any]] = None
-        if _is_chat(request) and not _disabled():
+        api = None if _disabled() else _api(request)
+        if api is not None:
             try:
                 payload = json.loads(body)
             except (ValueError, UnicodeDecodeError):
@@ -109,7 +122,10 @@ def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
         try:
             resp_headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() not in _DROP_RESP}
             ctype = upstream_resp.headers.get("Content-Type", "")
-            idx = index_messages(payload["messages"]) if payload is not None else None
+            idx = None
+            if payload is not None:
+                idx = (index_messages(payload["messages"]) if api == "chat"
+                       else index_anthropic_request(payload))
 
             # Not a chat call, nothing to repair against, or an upstream error: pass through.
             if idx is None or not idx.exact or upstream_resp.status >= 400:
@@ -122,6 +138,8 @@ def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
                 return out
 
             if "text/event-stream" in ctype:
+                if api == "anthropic":
+                    return await _stream_anthropic(request, upstream_resp, resp_headers, idx, log)
                 return await _stream(request, upstream_resp, resp_headers, idx, log)
 
             raw = await upstream_resp.read()
@@ -129,8 +147,9 @@ def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
                 data = json.loads(raw)
             except (ValueError, UnicodeDecodeError):
                 return web.Response(status=upstream_resp.status, body=raw, headers=resp_headers)
-            events = repair_completion(data, idx) if isinstance(data, dict) else []
-            log.write(events, model=payload.get("model"), stream=False)
+            repair_fn = repair_completion if api == "chat" else repair_message
+            events = repair_fn(data, idx) if isinstance(data, dict) else []
+            log.write(events, api=api, model=payload.get("model"), stream=False)
             if not any(e["kind"] == "repaired" for e in events):
                 return web.Response(status=upstream_resp.status, body=raw, headers=resp_headers)
             return web.Response(status=upstream_resp.status, headers=resp_headers,
@@ -204,13 +223,74 @@ async def _stream(request, upstream_resp, resp_headers, idx, log) -> web.StreamR
     except ConnectionResetError:  # the client went away; the caller still releases upstream
         logger.debug("client disconnected mid-stream")
     finally:
-        log.write(rep.events, stream=True)
+        log.write(rep.events, api="chat", stream=True)
+    return out
+
+
+async def _sse_events(resp):
+    """Yield (lines, terminated) per SSE event: its lines without the blank separator."""
+    lines: List[bytes] = []
+    async for line in _sse_lines(resp):
+        if line:
+            lines.append(line)
+            continue
+        yield lines, True
+        lines = []
+    if lines:
+        yield lines, False
+
+
+async def _stream_anthropic(request, upstream_resp, resp_headers, idx, log) -> web.StreamResponse:
+    """Relay an Anthropic SSE body event by event, repairing each ``data:`` JSON object.
+
+    Anthropic events carry their name on an ``event:`` line before the
+    ``data:`` line, so a whole event is read before it is forwarded: held
+    text has to go out as a ``content_block_delta`` event of its own before
+    the ``content_block_stop`` event, not inside it. Other lines of an event
+    (``event:``, ``id:``, comments) are kept in order; events whose data is
+    not one JSON object pass through unchanged.
+    """
+    out = web.StreamResponse(status=upstream_resp.status, reason=upstream_resp.reason, headers=resp_headers)
+    await out.prepare(request)
+    rep = AnthropicStreamRepairer(idx)
+
+    def event_bytes(obj: Dict[str, Any]) -> bytes:
+        name = str(obj.get("type", "message")).encode("utf-8")
+        return b"event: " + name + NL + b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + NL + NL
+
+    terminated = True
+    try:
+        async for lines, terminated in _sse_events(upstream_resp):
+            data_at = [k for k, ln in enumerate(lines) if ln.startswith(b"data:")]
+            objs = None
+            if len(data_at) == 1:
+                try:
+                    obj = json.loads(lines[data_at[0]][5:].strip())
+                except (ValueError, UnicodeDecodeError):
+                    obj = None
+                if isinstance(obj, dict):
+                    objs = rep.event(obj)
+            if objs:
+                for extra in objs[:-1]:
+                    await out.write(event_bytes(extra))
+                lines = list(lines)
+                lines[data_at[0]] = b"data: " + json.dumps(objs[-1], ensure_ascii=False).encode("utf-8")
+            await out.write(b"".join(ln + NL for ln in lines) + (NL if terminated else b""))
+        tail = rep.finish()
+        if tail:
+            await out.write((b"" if terminated else NL) + b"".join(event_bytes(o) for o in tail))
+        await out.write_eof()
+    except ConnectionResetError:
+        logger.debug("client disconnected mid-stream")
+    finally:
+        log.write(rep.events, api="anthropic", stream=True)
     return out
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     ap = argparse.ArgumentParser(prog="url-date-slash-restore-proxy", description=__doc__.split("\n\n")[0])
-    ap.add_argument("--upstream", required=True, help="OpenAI-compatible server, e.g. http://127.0.0.1:8000")
+    ap.add_argument("--upstream", required=True,
+                    help="OpenAI- or Anthropic-compatible server, e.g. http://127.0.0.1:8000")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8040)
     ap.add_argument("--log", default=None, help="append one JSON line per decision to this file")

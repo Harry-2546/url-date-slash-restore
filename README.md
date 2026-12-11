@@ -22,11 +22,12 @@ This package puts the URL back. It knows which URLs the conversation actually
 contains, and when the model writes one that differs only by date separators,
 it restores the original spelling.
 
-- **Library**, no dependencies: works on plain text, JSON tool arguments, and
-  OpenAI Chat Completions responses (plain and streamed).
-- **Proxy**: an OpenAI-compatible reverse proxy you put in front of vLLM,
-  SGLang, llama.cpp or any `/v1` server. Any agent works with it unchanged;
-  you only change its `base_url`.
+- **Library**, no dependencies: works on plain text, JSON tool arguments,
+  OpenAI Chat Completions responses and Anthropic Messages responses (plain
+  and streamed).
+- **Proxy**: a reverse proxy you put in front of vLLM, SGLang, llama.cpp or
+  any `/v1` server, for agents that speak either API. Any agent works with it
+  unchanged; you only change its base URL.
 - **Hermes Agent plugin**: [hermes-url-date-slash-restore](https://github.com/Harry-2546/hermes-url-date-slash-restore)
   (same rules, wired to Hermes hooks).
 
@@ -37,19 +38,31 @@ pip install "url-date-slash-restore[proxy]"
 url-date-slash-restore-proxy --upstream http://127.0.0.1:8000 --port 8040 --log repairs.jsonl
 ```
 
-Point the agent at `http://127.0.0.1:8040/v1`. `POST /v1/chat/completions`
-is repaired. Everything else (`/v1/models`, embeddings, errors) passes
+Point the agent at `http://127.0.0.1:8040/v1` (OpenAI clients) or
+`http://127.0.0.1:8040` (Anthropic clients, e.g. `ANTHROPIC_BASE_URL`).
+`POST /v1/chat/completions` and `POST /v1/messages` are repaired. Everything
+else (`/v1/models`, `/v1/messages/count_tokens`, embeddings, errors) passes
 through untouched.
 
 - Sources are the URLs in the request's messages. Chat requests carry the
   whole conversation, so the proxy stores nothing between requests.
-- The proxy repairs `message.content`, `tool_calls[].function.arguments` and
-  the legacy `function_call.arguments`. Arguments are repaired as raw JSON
-  text, so their formatting is preserved byte for byte. Reasoning fields are
-  not touched.
+- Chat Completions: the proxy repairs `message.content`,
+  `tool_calls[].function.arguments` and the legacy `function_call.arguments`.
+  Arguments are repaired as raw JSON text, so their formatting is preserved
+  byte for byte. Reasoning fields are not touched.
+- Messages: the proxy repairs `text` blocks and the `input` of `tool_use`,
+  `server_tool_use` and `mcp_tool_use` blocks. Trusted sources are `system`,
+  `tool_result` blocks, and server tool results in assistant turns (block
+  types ending in `_tool_result`, such as `web_search_tool_result`); other
+  user content is untrusted. Thinking blocks are not touched (they are
+  signed).
 - Streaming stays streaming. Text passes straight through, and only a URL
   still being written is held back, until the first character that ends it.
-  Tool-call argument deltas are handled the same way.
+  Tool-call argument deltas are handled the same way. On the Messages API,
+  text still held when a block ends goes out as one extra
+  `content_block_delta` just before that block's `content_block_stop` (or
+  before `message_delta`, `message_stop` or `error`, if the block was never
+  stopped).
 - Disable it without removing it with `URL_DATE_SLASH_RESTORE_DISABLE=1`.
 
 ## Library
@@ -67,6 +80,11 @@ fixed_args, events = repair_value(tool_args_dict, idx)
 For OpenAI-format objects: `index_messages(request["messages"])`,
 `repair_completion(response, idx)`, and `StreamRepairer(idx)` with `.chunk()`
 called on each parsed SSE object and `.finish()` before `[DONE]`.
+
+For Anthropic-format objects: `index_anthropic_request(request)`,
+`repair_message(response, idx)`, and `AnthropicStreamRepairer(idx)`, whose
+`.event()` takes each parsed SSE object and returns the list of objects to
+send (an object's SSE event name is its `type`), plus `.finish()` at the end.
 
 ## When a URL is changed
 
@@ -102,11 +120,11 @@ toward a spelling it merely thinks is more likely.
   to `null`, because the tokens no longer spell the content. Streamed
   `logprobs` pass through as they are, and they no longer line up chunk by
   chunk with the content.
-- SSE is relayed line by line, keeping the event framing. Each `data:` line
-  is treated as one JSON object (the OpenAI format); multi-line data fields
-  are not reassembled.
-- For now the proxy speaks Chat Completions only. `/v1/responses` and
-  Anthropic `/v1/messages` pass through unrepaired.
+- SSE framing is kept (OpenAI streams are relayed line by line, Anthropic
+  streams event by event). Each `data:` line is treated as one JSON object;
+  multi-line data fields are not reassembled.
+- The OpenAI Responses API (`/v1/responses`) passes through unrepaired for
+  now.
 - With a model that also rewrites non-date separators, only date-shaped
   slips are restored, on purpose.
 
