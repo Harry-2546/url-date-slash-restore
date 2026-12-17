@@ -1,6 +1,11 @@
 # url-date-slash-restore
 
-Some LLMs quietly rewrite URLs while copying them. The common case is a
+[![PyPI](https://img.shields.io/pypi/v/url-date-slash-restore)](https://pypi.org/project/url-date-slash-restore/)
+[![Python](https://img.shields.io/pypi/pyversions/url-date-slash-restore)](https://pypi.org/project/url-date-slash-restore/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+Your agent searched, found the right article, and then fetched a URL that
+404s? Some LLMs quietly rewrite URLs while copying them. The common case is a
 date-shaped path, where `/2026/12/09/` comes out as `/2026-12-09/` and the link
 404s. It happens inside the model, so prompting doesn't fix it and
 temperature 0 doesn't either. It shows up in final replies and, worse, in
@@ -22,12 +27,32 @@ This package puts the URL back. It knows which URLs the conversation actually
 contains, and when the model writes one that differs only by date separators,
 it restores the original spelling.
 
+```
+search result:  https://www.cnbc.com/2025/11/19/nvidia-nvda-earnings-report-q3-2026.html
+model wrote:    https://www.cnbc.com/2025-11-19/nvidia-nvda-earnings-report-q3-2026.html   (404)
+after restore:  https://www.cnbc.com/2025/11/19/nvidia-nvda-earnings-report-q3-2026.html
+```
+
+## Quick start
+
+```
+pip install "url-date-slash-restore[proxy]"
+url-date-slash-restore-proxy --upstream http://127.0.0.1:8000
+```
+
+Then change your agent's base URL from the model server to the proxy:
+`http://127.0.0.1:8040/v1` for OpenAI-style clients (Chat Completions or
+Responses, e.g. Codex CLI), `http://127.0.0.1:8040` for Anthropic-style
+clients. Nothing else changes.
+
 - **Library**, no dependencies: works on plain text, JSON tool arguments,
-  OpenAI Chat Completions responses and Anthropic Messages responses (plain
-  and streamed).
-- **Proxy**: a reverse proxy you put in front of vLLM, SGLang, llama.cpp or
-  any `/v1` server, for agents that speak either API. Any agent works with it
-  unchanged; you only change its base URL.
+  and OpenAI Chat Completions, OpenAI Responses and Anthropic Messages
+  responses (plain and streamed).
+- **Proxy**: a reverse proxy you put in front of vLLM, SGLang, llama.cpp,
+  Ollama or any `/v1` server, for agents that speak any of those APIs. Any
+  agent works with it unchanged; you only change its base URL.
+- **Open WebUI filter** and **LiteLLM callback**: the same repair inside
+  those tools (see below).
 - **Hermes Agent plugin**: [hermes-url-date-slash-restore](https://github.com/Harry-2546/hermes-url-date-slash-restore)
   (same rules, wired to Hermes hooks).
 
@@ -40,16 +65,36 @@ url-date-slash-restore-proxy --upstream http://127.0.0.1:8000 --port 8040 --log 
 
 Point the agent at `http://127.0.0.1:8040/v1` (OpenAI clients) or
 `http://127.0.0.1:8040` (Anthropic clients, e.g. `ANTHROPIC_BASE_URL`).
-`POST /v1/chat/completions` and `POST /v1/messages` are repaired. Everything
-else (`/v1/models`, `/v1/messages/count_tokens`, embeddings, errors) passes
-through untouched.
+`POST /v1/chat/completions`, `POST /v1/responses` and `POST /v1/messages`
+are repaired. Everything else (`/v1/models`, `/v1/messages/count_tokens`,
+`/v1/responses/{id}`, embeddings, errors) passes through untouched.
 
-- Sources are the URLs in the request's messages. Chat requests carry the
+For Codex CLI, add a provider in `~/.codex/config.toml` and select it:
+
+```toml
+model = "your-model-name"
+model_provider = "local"
+
+[model_providers.local]
+name = "local via url-date-slash-restore"
+base_url = "http://127.0.0.1:8040/v1"
+wire_api = "responses"
+```
+
+- Sources are the URLs in the request (its messages, or `instructions` and
+  `input` on the Responses API). Chat requests carry the
   whole conversation, so the proxy stores nothing between requests.
 - Chat Completions: the proxy repairs `message.content`,
   `tool_calls[].function.arguments` and the legacy `function_call.arguments`.
   Arguments are repaired as raw JSON text, so their formatting is preserved
   byte for byte. Reasoning fields are not touched.
+- Responses: the proxy repairs `output_text` parts, the `arguments` of
+  `function_call` and `mcp_call` items, the `input` of `custom_tool_call`
+  items (freeform tools such as Codex's `apply_patch`), the `code` of
+  `code_interpreter_call` items and the command of `local_shell_call` items. Trusted sources are `instructions`,
+  `system`/`developer` items and tool output items (`*_output`, `mcp_call`
+  output); `user` items and a plain-string `input` are untrusted. Reasoning
+  items and `url_citation` annotations are not touched.
 - Messages: the proxy repairs `text` blocks and the `input` of `tool_use`,
   `server_tool_use` and `mcp_tool_use` blocks. Trusted sources are `system`,
   `tool_result` blocks, and server tool results in assistant turns (block
@@ -62,8 +107,44 @@ through untouched.
   text still held when a block ends goes out as one extra
   `content_block_delta` just before that block's `content_block_stop` (or
   before `message_delta`, `message_stop` or `error`, if the block was never
-  stopped).
+  stopped). On the Responses API it goes out as one extra `*.delta` event
+  just before the matching `*.done` event, the `*.done` events, finished
+  items and the final `response` are repaired to match, and
+  `sequence_number`s are shifted so they stay consecutive.
 - Disable it without removing it with `URL_DATE_SLASH_RESTORE_DISABLE=1`.
+
+## Open WebUI
+
+[`integrations/open-webui/url_date_slash_restore_filter.py`](integrations/open-webui/url_date_slash_restore_filter.py)
+is an Open WebUI filter function. In Open WebUI, open **Settings >
+Functions**, click **+**, choose **Import from URL** and paste the file's raw
+URL (or create a new function and paste the file), save it, switch it on,
+and make it global (or attach it to your models). Its `requirements:` line
+installs this package.
+
+The filter takes the sources from what each model call actually sent
+(system prompt, web search and document context, tool results) and repairs
+the finished reply, which is what Open WebUI saves and shows; the original
+text stays in the message's `originalContent`. The reply still streams to
+the screen as the model wrote it and is replaced when it finishes. Tool
+calls that Open WebUI runs during the reply are not changed; for those, put
+the proxy in front of the model server.
+
+## LiteLLM
+
+If your agents already go through a LiteLLM proxy, register the callback
+instead of running a second proxy:
+
+```yaml
+litellm_settings:
+  callbacks: url_date_slash_restore.litellm_callback.handler
+```
+
+`pip install url-date-slash-restore` into the same environment as LiteLLM.
+It repairs `/chat/completions` responses (plain and streamed) with the same
+rules as the proxy. Other LiteLLM routes are left alone; for those, put
+`url-date-slash-restore-proxy` between LiteLLM and the model server. Set
+`URL_DATE_SLASH_RESTORE_LOG=/path/repairs.jsonl` to log decisions.
 
 ## Library
 
@@ -80,6 +161,10 @@ fixed_args, events = repair_value(tool_args_dict, idx)
 For OpenAI-format objects: `index_messages(request["messages"])`,
 `repair_completion(response, idx)`, and `StreamRepairer(idx)` with `.chunk()`
 called on each parsed SSE object and `.finish()` before `[DONE]`.
+
+For Responses-format objects: `index_responses_request(request)`,
+`repair_response(response, idx)`, and `ResponsesStreamRepairer(idx)`, used
+like the Anthropic one below.
 
 For Anthropic-format objects: `index_anthropic_request(request)`,
 `repair_message(response, idx)`, and `AnthropicStreamRepairer(idx)`, whose
@@ -120,11 +205,13 @@ toward a spelling it merely thinks is more likely.
   to `null`, because the tokens no longer spell the content. Streamed
   `logprobs` pass through as they are, and they no longer line up chunk by
   chunk with the content.
-- SSE framing is kept (OpenAI streams are relayed line by line, Anthropic
-  streams event by event). Each `data:` line is treated as one JSON object;
+- SSE framing is kept (Chat Completions streams are relayed line by line,
+  Responses and Anthropic streams event by event). Each `data:` line is treated as one JSON object;
   multi-line data fields are not reassembled.
-- The OpenAI Responses API (`/v1/responses`) passes through unrepaired for
-  now.
+- On the Responses API, a request that continues an earlier one with
+  `previous_response_id` does not carry the earlier turns, so their URLs
+  are not sources. Clients that resend the full `input` (Codex does) are not
+  affected.
 - With a model that also rewrites non-date separators, only date-shaped
   slips are restored, on purpose.
 

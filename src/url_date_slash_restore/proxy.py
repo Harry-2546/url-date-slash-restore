@@ -2,10 +2,10 @@
 
     agent ──> url-date-slash-restore-proxy ──> vLLM / SGLang / llama.cpp / any /v1 server
 
-POST .../chat/completions (OpenAI Chat Completions) and POST .../messages
-(Anthropic Messages) are repaired, plain and streamed: the URLs in the
-request's messages are the sources, and the response's text and tool-call
-arguments are restored against them. Every other request is passed through
+POST .../chat/completions (OpenAI Chat Completions), POST .../responses
+(OpenAI Responses) and POST .../messages (Anthropic Messages) are repaired,
+plain and streamed: the URLs in the request are the sources, and the
+response's text and tool-call arguments are restored against them. Every other request is passed through
 untouched. Nothing is stored between requests.
 
 Run:  url-date-slash-restore-proxy --upstream http://127.0.0.1:8000 --port 8040
@@ -27,6 +27,7 @@ from aiohttp import ClientSession, ClientTimeout, web
 
 from .anthropic_compat import AnthropicStreamRepairer, index_anthropic_request, repair_message
 from .openai_compat import StreamRepairer, index_messages, repair_completion
+from .responses_compat import ResponsesStreamRepairer, index_responses_request, repair_response
 
 logger = logging.getLogger("url_date_slash_restore.proxy")
 _CLIENT = web.AppKey("client", ClientSession)
@@ -65,12 +66,15 @@ class _Log:
 
 
 def _api(request: web.Request) -> Optional[str]:
-    """"chat" for Chat Completions, "anthropic" for Messages, else None (pass through)."""
+    """"chat", "responses", "anthropic" for the APIs that are repaired, else None (pass through)."""
     if request.method != "POST":
         return None
     path = request.path.rstrip("/")
     if path.endswith("/chat/completions"):
         return "chat"
+    # Not /v1/responses/{id}, /v1/responses/{id}/cancel or /v1/responses/input_tokens.
+    if path.endswith("/v1/responses"):
+        return "responses"
     # Anthropic clients always call {base}/v1/messages. Not /v1/messages/count_tokens,
     # nor other "*/messages" APIs such as OpenAI Assistants' /v1/threads/{id}/messages.
     if path.endswith("/v1/messages"):
@@ -114,7 +118,12 @@ def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
                 payload = json.loads(body)
             except (ValueError, UnicodeDecodeError):
                 payload = None
-            if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
+            if not isinstance(payload, dict):
+                payload = None
+            elif api == "responses":
+                if not isinstance(payload.get("input"), (str, list)):
+                    payload = None
+            elif not isinstance(payload.get("messages"), list):
                 payload = None
 
         client: ClientSession = request.app[_CLIENT]
@@ -124,8 +133,7 @@ def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
             ctype = upstream_resp.headers.get("Content-Type", "")
             idx = None
             if payload is not None:
-                idx = (index_messages(payload["messages"]) if api == "chat"
-                       else index_anthropic_request(payload))
+                idx = _INDEX[api](payload)
 
             # Not a chat call, nothing to repair against, or an upstream error: pass through.
             if idx is None or not idx.exact or upstream_resp.status >= 400:
@@ -138,17 +146,17 @@ def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
                 return out
 
             if "text/event-stream" in ctype:
-                if api == "anthropic":
-                    return await _stream_anthropic(request, upstream_resp, resp_headers, idx, log)
-                return await _stream(request, upstream_resp, resp_headers, idx, log)
+                if api == "chat":
+                    return await _stream(request, upstream_resp, resp_headers, idx, log)
+                rep = AnthropicStreamRepairer(idx) if api == "anthropic" else ResponsesStreamRepairer(idx)
+                return await _stream_events(request, upstream_resp, resp_headers, rep, log, api)
 
             raw = await upstream_resp.read()
             try:
                 data = json.loads(raw)
             except (ValueError, UnicodeDecodeError):
                 return web.Response(status=upstream_resp.status, body=raw, headers=resp_headers)
-            repair_fn = repair_completion if api == "chat" else repair_message
-            events = repair_fn(data, idx) if isinstance(data, dict) else []
+            events = _REPAIR[api](data, idx) if isinstance(data, dict) else []
             log.write(events, api=api, model=payload.get("model"), stream=False)
             if not any(e["kind"] == "repaired" for e in events):
                 return web.Response(status=upstream_resp.status, body=raw, headers=resp_headers)
@@ -240,19 +248,19 @@ async def _sse_events(resp):
         yield lines, False
 
 
-async def _stream_anthropic(request, upstream_resp, resp_headers, idx, log) -> web.StreamResponse:
-    """Relay an Anthropic SSE body event by event, repairing each ``data:`` JSON object.
+async def _stream_events(request, upstream_resp, resp_headers, rep, log, api) -> web.StreamResponse:
+    """Relay an Anthropic or Responses SSE body event by event, repairing each ``data:`` JSON object.
 
-    Anthropic events carry their name on an ``event:`` line before the
+    These events carry their name on an ``event:`` line before the
     ``data:`` line, so a whole event is read before it is forwarded: held
-    text has to go out as a ``content_block_delta`` event of its own before
-    the ``content_block_stop`` event, not inside it. Other lines of an event
-    (``event:``, ``id:``, comments) are kept in order; events whose data is
-    not one JSON object pass through unchanged.
+    text has to go out as a delta event of its own before the event that
+    closes the block (``content_block_stop``, ``response.output_text.done``,
+    ...), not inside it. Other lines of an event (``event:``, ``id:``,
+    comments) are kept in order; events whose data is not one JSON object
+    pass through unchanged.
     """
     out = web.StreamResponse(status=upstream_resp.status, reason=upstream_resp.reason, headers=resp_headers)
     await out.prepare(request)
-    rep = AnthropicStreamRepairer(idx)
 
     def event_bytes(obj: Dict[str, Any]) -> bytes:
         name = str(obj.get("type", "message")).encode("utf-8")
@@ -283,8 +291,13 @@ async def _stream_anthropic(request, upstream_resp, resp_headers, idx, log) -> w
     except ConnectionResetError:
         logger.debug("client disconnected mid-stream")
     finally:
-        log.write(rep.events, api="anthropic", stream=True)
+        log.write(rep.events, api=api, stream=True)
     return out
+
+
+_INDEX = {"chat": lambda p: index_messages(p["messages"]), "responses": index_responses_request,
+          "anthropic": index_anthropic_request}
+_REPAIR = {"chat": repair_completion, "responses": repair_response, "anthropic": repair_message}
 
 
 def main(argv: Optional[List[str]] = None) -> None:
