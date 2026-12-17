@@ -116,7 +116,9 @@ wire_api = "responses"
 ## Open WebUI
 
 [`integrations/open-webui/url_date_slash_restore_filter.py`](integrations/open-webui/url_date_slash_restore_filter.py)
-is an Open WebUI filter function. In Open WebUI, open **Settings >
+is an Open WebUI filter function, also in the
+[community library](https://openwebui.com/posts/b97f057f-9662-4f08-b8b3-200d15502e3b)
+(click **Get function** to import it). Or, in Open WebUI, open **Settings >
 Functions**, click **+**, choose **Import from URL** and paste the file's raw
 URL (or create a new function and paste the file), save it, switch it on,
 and make it global (or attach it to your models). Its `requirements:` line
