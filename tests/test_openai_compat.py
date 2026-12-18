@@ -252,3 +252,37 @@ def test_logprobs_kept_when_only_tool_args_repaired():
     repair_completion(resp, idx)
     assert resp["choices"][0]["logprobs"] is not None
     assert json.loads(resp["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]) == {"url": SRC}
+
+
+def test_text_stream_repairer_split_url():
+    from url_date_slash_restore import SourceIndex, TextStreamRepairer
+    good = "https://example.org/news/2025/11/19/48217"
+    idx = SourceIndex()
+    idx.add_text(f"note {good}", trusted=True)
+    r = TextStreamRepairer(idx)
+    out = "".join(r.feed(p) for p in ["See https://exa", "mple.org/news/2025-", "11-19/48217", " now"]) + r.flush()
+    assert out == f"See {good} now"
+    assert [e["kind"] for e in r.events] == ["repaired"]
+    r2 = TextStreamRepairer(idx)
+    assert r2.feed("plain text") == "plain text" and r2.flush() == ""
+    r3 = TextStreamRepairer(idx)
+    assert r3.feed("ends at https://example.org/news/2025-11-19/48217") == "ends at "
+    assert r3.flush() == good
+
+
+def test_text_stream_repairer_error_keeps_held_text(monkeypatch):
+    import pytest
+    import url_date_slash_restore.openai_compat as oc
+    from url_date_slash_restore import SourceIndex, TextStreamRepairer
+    idx = SourceIndex()
+    idx.add_text("note https://example.org/news/2025/11/19/48217", trusted=True)
+    r = TextStreamRepairer(idx)
+    assert r.feed("see https://example.org/news/2025-") == "see "
+    real = oc._fix
+    monkeypatch.setattr(oc, "_fix", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    with pytest.raises(RuntimeError):
+        r.feed("11-19/48217 then")
+    with pytest.raises(RuntimeError):
+        r.flush()
+    assert r.flush(repair=False) == "https://example.org/news/2025-"
+    monkeypatch.setattr(oc, "_fix", real)

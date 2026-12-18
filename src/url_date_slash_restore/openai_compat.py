@@ -138,6 +138,44 @@ class _Holder:
         return out
 
 
+class TextStreamRepairer:
+    """Repair one stream of plain text deltas (any framework's streamed reply).
+
+    ``feed(delta)`` returns the text that can be forwarded now (repaired),
+    holding back only a URL that is still being written; ``flush()`` returns
+    the rest when the stream ends. Decisions collect in ``events``.
+    """
+
+    def __init__(self, idx: SourceIndex, where: str = "content") -> None:
+        self.idx = idx
+        self.where = where
+        self.events: List[dict] = []
+        self._h = _Holder()
+
+    def feed(self, s: str) -> str:
+        """If this raises, the held text is as it was before the call."""
+        if not s or not self.idx.exact:
+            return s
+        prev = self._h.buf
+        try:
+            safe, raw = self._h.feed(s)
+            out = _fix(safe, self.idx, self.where, self.events) + raw
+        except Exception:
+            self._h.buf = prev
+            raise
+        if raw:
+            self.events.append({"where": self.where, "kind": "hold_overflow", "chars": len(raw)})
+        return out
+
+    def flush(self, repair: bool = True) -> str:
+        """Release what is held; ``repair=False`` returns it as written (for error
+        paths). If this raises, the text stays held."""
+        held = self._h.buf
+        out = _fix(held, self.idx, self.where, self.events) if repair else held
+        self._h.buf = ""
+        return out
+
+
 class StreamRepairer:
     """Repair a streamed chat completion chunk by chunk.
 

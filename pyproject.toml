@@ -37,3 +37,6 @@ Homepage = "https://github.com/Harry-2546/url-date-slash-restore"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/url_date_slash_restore"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
