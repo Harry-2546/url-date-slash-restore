@@ -55,7 +55,8 @@ clients. Nothing else changes.
   those tools (see below).
 - **vLLM middleware**: the same repair inside vLLM's own server, no extra
   process (see below).
-- **pi, OpenCode and Kilo**: a TypeScript port that runs inside those agents,
+- **pi, OpenCode and Kilo**: a TypeScript port that runs inside those agents
+  (npm package `url-date-slash-restore`),
   see [integrations/js](integrations/js).
 - **Qwen Code hook**: repairs tool-call arguments before Qwen Code runs a tool
   (see below).

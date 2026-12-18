@@ -16,8 +16,7 @@
   "exports": {
     ".": "./src/opencode.ts",
     "./server": "./src/opencode.ts",
-    "./pi": "./src/pi.ts",
-    "./matcher": "./src/matcher.ts"
+    "./pi": "./src/pi.ts"
   },
   "pi": {
     "extensions": ["./src/pi.ts"]
@@ -25,8 +24,5 @@
   "files": ["src", "README.md", "LICENSE"],
   "scripts": {
     "test": "node --test test/"
-  },
-  "engines": {
-    "node": ">=22.18"
   }
 }

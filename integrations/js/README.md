@@ -30,15 +30,21 @@ between the agent and the model server instead.
 ## pi
 
 ```bash
-pi install git:github.com/Harry-2546/url-date-slash-restore
+pi install npm:url-date-slash-restore
 ```
 
-or try it for one run with `pi -e git:github.com/Harry-2546/url-date-slash-restore`.
-The package root's `package.json` points pi at `integrations/js/src/pi.ts`.
+or try it for one run with `pi -e npm:url-date-slash-restore`. Installing from
+GitHub also works: `pi install git:github.com/Harry-2546/url-date-slash-restore`
+(the repository root's `package.json` points pi at `integrations/js/src/pi.ts`).
 
 ## OpenCode and Kilo
 
-Add the package to `plugin` (OpenCode 1, Kilo) or `plugins` (OpenCode 2) in
+```bash
+opencode plugin url-date-slash-restore   # OpenCode 1
+kilo plugin url-date-slash-restore       # Kilo CLI
+```
+
+Or add the package to `plugin` (OpenCode 1, Kilo) or `plugins` (OpenCode 2) in
 your config, for example `opencode.json`:
 
 ```json
@@ -47,12 +53,21 @@ your config, for example `opencode.json`:
 }
 ```
 
+## Notes
+
+The package ships TypeScript source. pi, OpenCode and Kilo load it as is;
+plain Node does not strip types inside `node_modules`, so importing it from
+your own Node code needs a TypeScript-aware loader.
+
 ## Settings
 
 - `URL_DATE_SLASH_RESTORE_LOG=/path/repairs.jsonl` appends one JSON line per decision.
 - `URL_DATE_SLASH_RESTORE_DISABLE=1` turns it off.
 
 ## Tests
+
+From `integrations/js` in the repository, with Node 22.18 or newer (the tests
+are not in the npm package):
 
 ```bash
 node --test test/
