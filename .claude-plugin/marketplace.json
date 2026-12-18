@@ -1,0 +1,11 @@
+{
+  "name": "url-date-slash-restore",
+  "owner": { "name": "Harry-2546" },
+  "plugins": [
+    {
+      "name": "url-date-slash-restore",
+      "source": "./integrations/qwen-code",
+      "description": "PreToolUse hook that restores date slashes a model rewrote inside URLs in tool-call arguments (needs `pip install url-date-slash-restore`)."
+    }
+  ]
+}

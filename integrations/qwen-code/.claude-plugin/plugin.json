@@ -1,0 +1,8 @@
+{
+  "name": "url-date-slash-restore",
+  "version": "0.4.0",
+  "description": "PreToolUse hook that restores date slashes a model rewrote inside URLs in tool-call arguments (needs `pip install url-date-slash-restore`).",
+  "author": { "name": "Harry-2546" },
+  "homepage": "https://github.com/Harry-2546/url-date-slash-restore",
+  "license": "MIT"
+}

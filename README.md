@@ -58,8 +58,8 @@ clients. Nothing else changes.
 - **pi, OpenCode and Kilo**: a TypeScript port that runs inside those agents
   (npm package `url-date-slash-restore`),
   see [integrations/js](integrations/js).
-- **Qwen Code hook**: repairs tool-call arguments before Qwen Code runs a tool
-  (see below).
+- **Qwen Code hook**: repairs tool-call arguments before Qwen Code runs a tool,
+  installable as a Qwen Code extension (see below).
 - **Hermes Agent plugin**: [hermes-url-date-slash-restore](https://github.com/Harry-2546/hermes-url-date-slash-restore)
   (same rules, wired to Hermes hooks).
 
@@ -180,8 +180,18 @@ vLLM's Rust frontend does not support `--middleware`; use the proxy there.
 ## Qwen Code
 
 A PreToolUse hook repairs tool-call arguments before Qwen Code runs a tool.
-Install the package (`pip install url-date-slash-restore`) and add to
-`~/.qwen/settings.json`:
+Install the package, then the extension that registers the hook:
+
+```
+pip install url-date-slash-restore
+qwen extensions install Harry-2546/url-date-slash-restore:url-date-slash-restore
+```
+
+The extension only adds the hook; it runs the `url-date-slash-restore-hook`
+command from the pip package, so that command must be on `PATH`. If it is
+missing, the hook fails and Qwen Code runs the tool unchanged.
+
+Or skip the extension and add the hook to `~/.qwen/settings.json` yourself:
 
 ```json
 {
