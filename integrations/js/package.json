@@ -1,0 +1,32 @@
+{
+  "name": "url-date-slash-restore",
+  "version": "0.4.0",
+  "description": "pi extension and OpenCode/Kilo plugin that put back URLs whose date path the model rewrote (/2025/11/19/ written as /2025-11-19/).",
+  "type": "module",
+  "license": "MIT",
+  "author": "Harry-2546",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Harry-2546/url-date-slash-restore.git",
+    "directory": "integrations/js"
+  },
+  "homepage": "https://github.com/Harry-2546/url-date-slash-restore/tree/main/integrations/js#readme",
+  "bugs": "https://github.com/Harry-2546/url-date-slash-restore/issues",
+  "keywords": ["pi-package", "opencode-plugin", "opencode", "kilo", "qwen", "url", "llm", "agent"],
+  "exports": {
+    ".": "./src/opencode.ts",
+    "./server": "./src/opencode.ts",
+    "./pi": "./src/pi.ts",
+    "./matcher": "./src/matcher.ts"
+  },
+  "pi": {
+    "extensions": ["./src/pi.ts"]
+  },
+  "files": ["src", "README.md", "LICENSE"],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

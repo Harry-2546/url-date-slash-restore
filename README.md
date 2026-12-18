@@ -53,6 +53,12 @@ clients. Nothing else changes.
   agent works with it unchanged; you only change its base URL.
 - **Open WebUI filter** and **LiteLLM callback**: the same repair inside
   those tools (see below).
+- **vLLM middleware**: the same repair inside vLLM's own server, no extra
+  process (see below).
+- **pi, OpenCode and Kilo**: a TypeScript port that runs inside those agents,
+  see [integrations/js](integrations/js).
+- **Qwen Code hook**: repairs tool-call arguments before Qwen Code runs a tool
+  (see below).
 - **Hermes Agent plugin**: [hermes-url-date-slash-restore](https://github.com/Harry-2546/hermes-url-date-slash-restore)
   (same rules, wired to Hermes hooks).
 
@@ -148,6 +154,51 @@ rules as the proxy. Other LiteLLM routes are left alone; for those, put
 `url-date-slash-restore-proxy` between LiteLLM and the model server. Set
 `URL_DATE_SLASH_RESTORE_LOG=/path/repairs.jsonl` to log decisions.
 
+## vLLM
+
+vLLM's OpenAI-compatible server accepts ASGI middleware, so the repair can
+run inside it:
+
+```
+pip install url-date-slash-restore     # into vLLM's environment
+vllm serve Qwen/Qwen4-35B-A3B --middleware url_date_slash_restore.asgi.URLDateSlashRestoreMiddleware
+```
+
+It repairs the same routes as the proxy (`/v1/chat/completions`,
+`/v1/responses`, `/v1/messages`), plain and streamed, and produces the same
+bytes as the proxy for the same model output. It has no dependencies, so any
+other ASGI app (Starlette, FastAPI) can use it too:
+
+```python
+from url_date_slash_restore.asgi import URLDateSlashRestoreMiddleware
+app.add_middleware(URLDateSlashRestoreMiddleware)
+```
+
+vLLM's Rust frontend does not support `--middleware`; use the proxy there.
+
+## Qwen Code
+
+A PreToolUse hook repairs tool-call arguments before Qwen Code runs a tool.
+Install the package (`pip install url-date-slash-restore`) and add to
+`~/.qwen/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": ".*", "hooks": [{ "type": "command", "command": "url-date-slash-restore-hook" }] }
+    ]
+  }
+}
+```
+
+The hook reads the session transcript for sources: tool results are trusted,
+your messages are untrusted, the model's turns are never sources. It returns
+the repaired input as `updatedInput`, which Qwen Code validates and
+permission-checks like the original, so the hook never approves a call.
+Hooks cannot change Qwen Code's reply text; for that, point Qwen Code at the
+proxy (`OPENAI_BASE_URL=http://127.0.0.1:8040/v1`).
+
 ## Library
 
 ```python
@@ -223,6 +274,8 @@ toward a spelling it merely thinks is more likely.
 pip install -e ".[test]"
 pytest
 ```
+
+The TypeScript port has its own tests: `cd integrations/js && node --test test/`.
 
 ## License
 

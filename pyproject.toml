@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "url-date-slash-restore"
-version = "0.3.0"
+version = "0.4.0"
 description = "Restore URLs an LLM rewrote while copying them (e.g. /2026/12/09/ -> /2026-12-09/) in replies and tool-call arguments. Library + proxy for OpenAI Chat Completions, OpenAI Responses and Anthropic Messages APIs."
 readme = "README.md"
 license = "MIT"
@@ -25,6 +25,7 @@ test = ["pytest>=8", "aiohttp>=3.9"]
 
 [project.scripts]
 url-date-slash-restore-proxy = "url_date_slash_restore.proxy:main"
+url-date-slash-restore-hook = "url_date_slash_restore.hook:main"
 
 [project.urls]
 Homepage = "https://github.com/Harry-2546/url-date-slash-restore"

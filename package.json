@@ -1,0 +1,9 @@
+{
+  "name": "url-date-slash-restore-repo",
+  "private": true,
+  "description": "Lets `pi install git:github.com/Harry-2546/url-date-slash-restore` find the pi extension. The npm package lives in integrations/js.",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./integrations/js/src/pi.ts"]
+  }
+}
