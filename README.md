@@ -57,6 +57,8 @@ clients. Nothing else changes.
   process (see below).
 - **Pydantic AI capability** and **LangChain middleware**: the same repair
   inside an agent built with those frameworks (see below).
+- **Dify plugin**: an OpenAI-API-compatible model provider with the repair
+  built in, see [integrations/dify](integrations/dify).
 - **pi, OpenCode and Kilo**: a TypeScript port that runs inside those agents
   (npm package `url-date-slash-restore`),
   see [integrations/js](integrations/js).
@@ -284,6 +286,9 @@ For Anthropic-format objects: `index_anthropic_request(request)`,
 `repair_message(response, idx)`, and `AnthropicStreamRepairer(idx)`, whose
 `.event()` takes each parsed SSE object and returns the list of objects to
 send (an object's SSE event name is its `type`), plus `.finish()` at the end.
+
+For any other stream of text deltas: `TextStreamRepairer(idx)`, whose
+`.feed(delta)` returns the text that can go out now and `.flush()` the rest.
 
 ## When a URL is changed
 
