@@ -10,6 +10,9 @@ Core (no dependencies):
     AnthropicStreamRepairer                 -- Anthropic Messages wire format
 Proxy (pip install "url-date-slash-restore[proxy]"):
     url-date-slash-restore-proxy --upstream http://127.0.0.1:8000
+Frameworks (optional extras):
+    url_date_slash_restore.pydantic_ai_capability.URLDateSlashRestore
+    url_date_slash_restore.langchain_middleware.URLDateSlashRestoreMiddleware
 """
 from .matcher import SourceIndex, extract, repair, repair_value
 from .anthropic_compat import AnthropicStreamRepairer, index_anthropic_request, repair_message
@@ -20,4 +23,4 @@ __all__ = ["SourceIndex", "extract", "repair", "repair_value",
            "StreamRepairer", "index_messages", "repair_completion",
            "ResponsesStreamRepairer", "index_responses_request", "repair_response",
            "AnthropicStreamRepairer", "index_anthropic_request", "repair_message"]
-__version__ = "0.4.0"
+__version__ = "0.5.0"

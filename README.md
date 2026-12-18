@@ -55,6 +55,8 @@ clients. Nothing else changes.
   those tools (see below).
 - **vLLM middleware**: the same repair inside vLLM's own server, no extra
   process (see below).
+- **Pydantic AI capability** and **LangChain middleware**: the same repair
+  inside an agent built with those frameworks (see below).
 - **pi, OpenCode and Kilo**: a TypeScript port that runs inside those agents
   (npm package `url-date-slash-restore`),
   see [integrations/js](integrations/js).
@@ -154,6 +156,54 @@ It repairs `/chat/completions` responses (plain and streamed) with the same
 rules as the proxy. Other LiteLLM routes are left alone; for those, put
 `url-date-slash-restore-proxy` between LiteLLM and the model server. Set
 `URL_DATE_SLASH_RESTORE_LOG=/path/repairs.jsonl` to log decisions.
+
+## Pydantic AI
+
+```
+pip install "url-date-slash-restore[pydantic-ai]"
+```
+
+```python
+from pydantic_ai import Agent
+from url_date_slash_restore.pydantic_ai_capability import URLDateSlashRestore
+
+agent = Agent("openai:qwen3", capabilities=[URLDateSlashRestore()])
+```
+
+After each model response, URLs in text and tool-call arguments are repaired
+against the URLs in the request: system prompts, instructions and successful
+tool results are trusted, user prompts untrusted, the model's own parts and
+retried or failed tool results never used. Tool-call arguments are fixed
+before the tools run, and the repaired response is what goes into the message
+history. In agent specs the capability is `URLDateSlashRestore` (registered
+under the `pydantic_ai.capabilities` entry point).
+
+Streaming: with `run_stream_events()` or an `event_stream_handler`, the
+deltas are unchanged but `result.output`, the history and tool-call
+arguments are repaired. With `run_stream()`, only tool-call arguments (and
+those turns in the history) are repaired; the final streamed text and
+`get_output()` are not.
+
+## LangChain
+
+```
+pip install "url-date-slash-restore[langchain]"
+```
+
+```python
+from langchain.agents import create_agent
+from url_date_slash_restore.langchain_middleware import URLDateSlashRestoreMiddleware
+
+agent = create_agent(model, tools=tools, middleware=[URLDateSlashRestoreMiddleware()])
+```
+
+A `wrap_model_call` middleware (sync and async) that repairs the returned
+`AIMessage`: text content and `tool_calls[].args` (in block-list content,
+only text and tool-call blocks; thinking, reasoning and citation blocks are
+left alone). Sources are the system message and successful tool messages
+(trusted) and human messages (untrusted); tool errors are not sources. As with
+Pydantic AI, tokens streamed with `stream_mode="messages"` are not changed;
+the message saved in the agent state and the tool-call arguments are.
 
 ## vLLM
 
@@ -286,7 +336,8 @@ pip install -e ".[test]"
 pytest
 ```
 
-The TypeScript port has its own tests: `cd integrations/js && node --test test/`.
+The Pydantic AI and LangChain tests are skipped unless those packages are
+installed. The TypeScript port has its own tests: `cd integrations/js && node --test test/`.
 
 ## License
 
