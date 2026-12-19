@@ -34,8 +34,8 @@ model_credential_schema:
       type: text-input
       required: true
       placeholder:
-        zh_Hans: Base URL, e.g. https://api.openai.com/v1
-        en_US: Base URL, e.g. https://api.openai.com/v1
+        zh_Hans: Base URL, e.g. http://localhost:8000/v1
+        en_US: Base URL, e.g. http://localhost:8000/v1
     - variable: endpoint_model_name
       label:
         zh_Hans: API endpoint中的模型名称

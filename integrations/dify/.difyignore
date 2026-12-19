@@ -7,3 +7,4 @@ __pycache__/
 *.difypkg
 tests/
 .env.example
+.difyignore
