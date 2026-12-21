@@ -262,3 +262,48 @@ def test_no_empty_event_when_stream_ends_without_done():
     texts = [json.loads(l[6:])["choices"][0]["delta"].get("content", "")
              for l in raw.split("\n") if l.startswith("data: {")]
     assert "".join(texts) == f"see {SRC}"
+
+
+def test_upstream_url_join():
+    from url_date_slash_restore.proxy import _upstream_url
+
+    def join(upstream, path):
+        from urllib.parse import urlsplit
+        upstream = upstream.rstrip("/")
+        return _upstream_url(upstream, urlsplit(upstream).path.rstrip("/"), path, path)
+
+    # Bare host: the request path is appended as is.
+    assert join("http://h:8000", "/v1/chat/completions") == "http://h:8000/v1/chat/completions"
+    # /v1 upstream, client calls /v1/... (both styles accepted).
+    assert join("http://h:8000/v1", "/v1/chat/completions") == "http://h:8000/v1/chat/completions"
+    assert join("http://h:8000/v1", "/chat/completions") == "http://h:8000/v1/chat/completions"
+    # Lemonade-style /api/v1 upstream: no doubled prefix whichever base the client uses.
+    assert join("http://h:13305/api/v1", "/api/v1/chat/completions") == "http://h:13305/api/v1/chat/completions"
+    assert join("http://h:13305/api/v1/", "/api/v1/responses") == "http://h:13305/api/v1/responses"
+    assert join("http://h:13305/api/v1", "/v1/chat/completions") == "http://h:13305/api/v1/chat/completions"
+    assert join("http://h:13305/api/v1", "/chat/completions") == "http://h:13305/api/v1/chat/completions"
+    # A path that only shares a prefix string is not stripped.
+    assert join("http://h/api/v1", "/api/v10/x") == "http://h/api/v1/api/v10/x"
+
+
+def test_upstream_with_api_v1_prefix():
+    """Lemonade-style server under /api/v1, --upstream given with that prefix."""
+    async def go():
+        seen = []
+        up = web.Application()
+        up.add_subapp("/api", _upstream_app(seen))  # serves /api/v1/chat/completions
+        up_runner, up_url = await _serve(up)
+        px_runner, px_url = await _serve(make_app(up_url + "/api/v1"))
+        try:
+            async with ClientSession() as s:
+                for base in ("/api/v1", "/v1"):
+                    async with s.post(px_url + base + "/chat/completions",
+                                      json={"model": "m", "messages": MESSAGES}) as r:
+                        assert r.status == 200, base
+                        body = await r.json()
+                    assert body["choices"][0]["message"]["content"] == f"Fetching {SRC} now."
+            assert [x["path"] for x in seen] == ["/api/v1/chat/completions"] * 2
+        finally:
+            await px_runner.cleanup()
+            await up_runner.cleanup()
+    _run(go())

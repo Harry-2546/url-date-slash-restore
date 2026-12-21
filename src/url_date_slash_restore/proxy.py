@@ -22,6 +22,7 @@ import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, ClientTimeout, web
 
@@ -94,8 +95,23 @@ async def _sse_lines(resp):
         yield buf.rstrip(b"\r")
 
 
+def _upstream_url(upstream: str, base_path: str, path: str, path_qs: str) -> str:
+    """Join the request onto --upstream, accepting it with or without its API prefix.
+
+    ``--upstream http://host:13305/api/v1`` with a request for ``/api/v1/chat/completions``
+    goes to ``/api/v1/chat/completions``, not ``/api/v1/api/v1/...``; a ``/v1`` upstream
+    also accepts clients that call ``/v1/...`` on the proxy.
+    """
+    if base_path and (path == base_path or path.startswith(base_path + "/")):
+        return upstream[: -len(base_path)] + path_qs
+    if upstream.endswith("/v1") and path.startswith("/v1/"):
+        return upstream[:-3] + path_qs
+    return upstream + path_qs
+
+
 def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
     upstream = upstream.rstrip("/")
+    base_path = urlsplit(upstream).path.rstrip("/")
     log = _Log(log_path)
 
     async def on_startup(app: web.Application) -> None:
@@ -107,9 +123,7 @@ def make_app(upstream: str, log_path: Optional[str] = None) -> web.Application:
     async def handle(request: web.Request) -> web.StreamResponse:
         body = await request.read()
         headers = {k: v for k, v in request.headers.items() if k.lower() not in _DROP_REQ}
-        url = upstream + request.rel_url.path_qs
-        if upstream.endswith("/v1") and request.rel_url.path.startswith("/v1/"):
-            url = upstream[:-3] + request.rel_url.path_qs  # accept both styles of --upstream
+        url = _upstream_url(upstream, base_path, request.rel_url.path, request.rel_url.path_qs)
 
         payload: Optional[Dict[str, Any]] = None
         api = None if _disabled() else _api(request)

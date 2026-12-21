@@ -121,3 +121,23 @@ def test_stream_legacy_function_call_tail_chunk_without_finish():
         "function_call": {"name": "fetch", "arguments": BAD}}}])]
     out = _collect(items)
     assert len(out) == 2 and out[-1].choices[0].delta.function_call.arguments == SRC
+
+
+def test_plain_content_repair_drops_logprobs():
+    lp = {"content": [{"token": "Fetching", "logprob": -0.1, "bytes": None, "top_logprobs": []}]}
+    r = ModelResponse(choices=[{"index": 0, "finish_reason": "stop", "logprobs": lp,
+                                "message": {"role": "assistant", "content": f"Fetching {BAD}"}}])
+    asyncio.run(handler.async_post_call_success_hook(DATA, None, r))
+    assert r.choices[0].message.content == f"Fetching {SRC}"
+    assert r.choices[0].logprobs is None  # the token list no longer spells the content
+
+
+def test_plain_tool_args_repair_keeps_logprobs():
+    lp = {"content": [{"token": "ok", "logprob": -0.1, "bytes": None, "top_logprobs": []}]}
+    r = ModelResponse(choices=[{"index": 0, "finish_reason": "tool_calls", "logprobs": lp, "message": {
+        "role": "assistant", "content": "ok",
+        "tool_calls": [{"id": "c2", "type": "function",
+                        "function": {"name": "fetch", "arguments": json.dumps({"url": BAD})}}]}}])
+    asyncio.run(handler.async_post_call_success_hook(DATA, None, r))
+    assert json.loads(r.choices[0].message.tool_calls[0].function.arguments) == {"url": SRC}
+    assert r.choices[0].logprobs  # content untouched, so its logprobs still match
