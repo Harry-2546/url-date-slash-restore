@@ -128,8 +128,13 @@ class URLDateSlashRestore(CustomLogger):
             msg = getattr(ch, "message", None)
             if msg is None:
                 continue
+            before = len(events)
             if isinstance(getattr(msg, "content", None), str):
                 msg.content = _fix(msg.content, idx, "content", events)
+            # As in openai_compat.repair_completion: the token list no longer spells the content.
+            if getattr(ch, "logprobs", None) and any(
+                    e["kind"] == "repaired" and e["where"] == "content" for e in events[before:]):
+                ch.logprobs = None
             for tc in getattr(msg, "tool_calls", None) or ():
                 fn = getattr(tc, "function", None)
                 if fn is not None and isinstance(getattr(fn, "arguments", None), str):
