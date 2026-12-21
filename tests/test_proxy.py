@@ -267,23 +267,28 @@ def test_no_empty_event_when_stream_ends_without_done():
 def test_upstream_url_join():
     from url_date_slash_restore.proxy import _upstream_url
 
-    def join(upstream, path):
-        from urllib.parse import urlsplit
-        upstream = upstream.rstrip("/")
-        return _upstream_url(upstream, urlsplit(upstream).path.rstrip("/"), path, path)
+    def join(upstream, path, qs=""):
+        return _upstream_url(upstream.rstrip("/"), path, path + qs)
 
     # Bare host: the request path is appended as is.
     assert join("http://h:8000", "/v1/chat/completions") == "http://h:8000/v1/chat/completions"
-    # /v1 upstream, client calls /v1/... (both styles accepted).
+    # /v1 upstream, client calls /v1/... or the bare route (both styles accepted).
     assert join("http://h:8000/v1", "/v1/chat/completions") == "http://h:8000/v1/chat/completions"
+    assert join("http://h:8000/v1", "/v1/models") == "http://h:8000/v1/models"
     assert join("http://h:8000/v1", "/chat/completions") == "http://h:8000/v1/chat/completions"
+    assert join("http://h:8000/v1", "/v1") == "http://h:8000/v1"
+    assert join("http://h:8000/v1", "/v1beta/x") == "http://h:8000/v1/v1beta/x"
     # Lemonade-style /api/v1 upstream: no doubled prefix whichever base the client uses.
     assert join("http://h:13305/api/v1", "/api/v1/chat/completions") == "http://h:13305/api/v1/chat/completions"
     assert join("http://h:13305/api/v1/", "/api/v1/responses") == "http://h:13305/api/v1/responses"
     assert join("http://h:13305/api/v1", "/v1/chat/completions") == "http://h:13305/api/v1/chat/completions"
     assert join("http://h:13305/api/v1", "/chat/completions") == "http://h:13305/api/v1/chat/completions"
-    # A path that only shares a prefix string is not stripped.
+    # Deeper prefix, and a path that only shares a prefix string is not stripped.
+    assert join("http://h/a/b/v1", "/a/b/v1/messages") == "http://h/a/b/v1/messages"
     assert join("http://h/api/v1", "/api/v10/x") == "http://h/api/v1/api/v10/x"
+    # The request's query string is kept; a query on --upstream does not break the join.
+    assert join("http://h/api/v1", "/api/v1/models", "?a=1") == "http://h/api/v1/models?a=1"
+    assert join("http://h/api/v1?k=v", "/api/v1/models") == "http://h/api/v1/models"
 
 
 def test_upstream_with_api_v1_prefix():
