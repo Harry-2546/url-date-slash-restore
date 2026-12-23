@@ -307,3 +307,22 @@ def test_stream_equals_plain_for_url_with_own_paren():
                 out.append(tail)
             assert _collect(out)[0] == expect, (text, sizes)
     assert repair(f"go {bad}?id=1 ok", idx)[0] == f"go {src} ok"
+
+
+def test_stream_ideograph_path_not_repaired_on_a_shorter_prefix():
+    # Source ends at "新闻"; the reply goes on to "新闻中心". A chunk boundary right
+    # after "新闻" must not let the shorter source match and splice.
+    src = "https://example.org/" + S.join(D) + "/新闻"
+    bad = "https://example.org/" + H.join(D) + "/新闻中心"
+    idx = index_messages(_req(("tool", json.dumps({"u": src}, ensure_ascii=False))))
+    text = f"见{bad} 。"
+    expect = repair(text, idx)[0]
+    assert expect == text
+    for cut in range(1, len(text)):
+        rep = StreamRepairer(idx)
+        chunks = [{"id": "x", "choices": [{"index": 0, "delta": {"content": part}}]} for part in (text[:cut], text[cut:])]
+        out = [rep.chunk(c) for c in chunks]
+        tail = rep.finish()
+        if tail:
+            out.append(tail)
+        assert _collect(out)[0] == expect, cut

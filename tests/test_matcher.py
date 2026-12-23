@@ -310,3 +310,14 @@ def test_cut_after_trailing_punctuation_not_spliced():
     src2 = "https://example.org/2025/11/19/report.最终版"
     got, events = _fix(f'"{src2}"', src2.replace("2025/11/19", "2025-11-19").replace("最终", "修订"))
     assert events[0]["kind"] == "truncated"
+
+
+def test_markdown_emphasis_around_cut_url_still_repairs():
+    got, _ = _fix(f"see {PAREN_SRC}", f"**{PAREN_BAD}?id=1** and ~~{PAREN_BAD}?id=1~~")
+    assert got == f"**{PAREN_SRC}** and ~~{PAREN_SRC}~~"
+
+
+def test_very_long_continuation_is_bounded():
+    base = "https://example.org/2025/11/19/a(1)?q=" + "a" * 10000
+    got, events = _fix(f"see {base}", base.replace("2025/11/19", "2025-11-19"))
+    assert events[0]["kind"] == "truncated"

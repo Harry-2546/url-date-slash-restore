@@ -369,8 +369,12 @@ toward a spelling it merely thinks is more likely.
   Such URLs are rare (browsers and tools send them percent-encoded), and
   one cut there is compared only up to the cut.
 - Some cut URLs are left unrepaired that could have been repaired: a URL
-  ending in its own `)` with Chinese text glued right after it, and, in a
-  stream, an IRI path whose ideographs arrive in pieces.
+  ending in its own `)` with Chinese text glued right after it, a Markdown
+  link whose text is the URL itself, and a URL seen with more than 16
+  different endings after the cut. A stray unmatched `)` inside a source
+  URL (`.../a)b`) is not recognized as part of it.
+- In a stream, Chinese text glued right onto a cut URL is held back until
+  the next space or punctuation, so the repair sees the whole ending.
 
 ## Tests
 
