@@ -97,10 +97,14 @@ def _safe_cut(buf: str) -> int:
     arrive) and a trailing fragment that could be the start of one ("ht",
     "https:/"). Everything before that cannot change any more.
     """
+    # Start of the run at the end of buf that a continuation could cover,
+    # found once so many cut URLs in one chunk stay linear.
+    run = len(buf)
+    while run and _CONT_RE.match(buf, run - 1, run).end() == run:
+        run -= 1
     for m in URL_RE.finditer(buf):
         if m.end() == len(buf) or (
-                _cut_inside(m.group(0), buf, m.end())
-                and _CONT_RE.match(buf, m.end()).end() == len(buf)):
+                m.end() >= run and _cut_inside(m.group(0), buf, m.end())):
             # A URL still being written, or one cut at its own ")", "]", "}" or
             # at an ideograph whose rest is still arriving: repair() compares
             # that rest with the source's, and a partial rest can equal a
