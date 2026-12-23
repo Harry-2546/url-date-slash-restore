@@ -298,3 +298,15 @@ def test_query_brackets_cut_the_same_way():
     assert got == f"[x]({src})"
     got, events = _fix(f"see {src.replace('[id]', '{id}')}", bad.replace("[id]", "{id}")[:-1] + "2")
     assert events[0]["kind"] == "truncated"
+
+
+def test_cut_after_trailing_punctuation_not_spliced():
+    src = "https://example.org/2025/11/19/s?q=(foo.)&n=1"
+    bad = src.replace("2025/11/19", "2025-11-19")
+    got, events = _fix(f"see {src}", bad[:-1] + "2")
+    assert got == bad[:-1] + "2" and events[0]["kind"] == "truncated"
+    got, _ = _fix(f"see {src}", f"go {bad} ok")
+    assert got == f"go {src} ok"
+    src2 = "https://example.org/2025/11/19/report.最终版"
+    got, events = _fix(f'"{src2}"', src2.replace("2025/11/19", "2025-11-19").replace("最终", "修订"))
+    assert events[0]["kind"] == "truncated"

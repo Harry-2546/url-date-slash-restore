@@ -131,3 +131,12 @@ test("the continuation limit counts code points like Python", () => {
   const [out] = repair(base.replace("2025/11/19", "2025-11-19"), idx(`see ${base}`));
   assert.equal(out, base);
 });
+
+test("a cut right after trailing punctuation is not spliced", () => {
+  const src = "https://example.org/2025/11/19/s?q=(foo.)&n=1";
+  const bad = src.replace("2025/11/19", "2025-11-19");
+  const [out, events] = repair(bad.slice(0, -1) + "2", idx(`see ${src}`));
+  assert.equal(out, bad.slice(0, -1) + "2");
+  assert.equal(events[0].kind, "truncated");
+  assert.equal(repair(`go ${bad} ok`, idx(`see ${src}`))[0], `go ${src} ok`);
+});
