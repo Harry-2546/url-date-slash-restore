@@ -97,17 +97,18 @@ def _safe_cut(buf: str) -> int:
     arrive) and a trailing fragment that could be the start of one ("ht",
     "https:/"). Everything before that cannot change any more.
     """
-    last = None
-    for last in URL_RE.finditer(buf):
-        pass
-    if last is not None and (last.end() == len(buf) or (
-            _cut_inside(last.group(0), buf, last.end())
-            and _CONT_RE.match(buf, last.end()).end() == len(buf))):
-        # A URL still being written, or one cut at its own ")", "]", "}" or at an
-        # ideograph whose rest is still arriving: repair() compares that rest with
-        # the source's, and a partial rest can equal a shorter source's. Chinese
-        # text glued onto a link is held until the next space or punctuation.
-        return last.start()
+    for m in URL_RE.finditer(buf):
+        if m.end() == len(buf) or (
+                _cut_inside(m.group(0), buf, m.end())
+                and _CONT_RE.match(buf, m.end()).end() == len(buf)):
+            # A URL still being written, or one cut at its own ")", "]", "}" or
+            # at an ideograph whose rest is still arriving: repair() compares
+            # that rest with the source's, and a partial rest can equal a
+            # shorter source's. The rest may contain further URLs (adjacent
+            # Markdown links), so the earliest such URL is held, not the last.
+            # Chinese text glued onto a link is held until the next space or
+            # punctuation.
+            return m.start()
     for k in range(min(len(buf), 8), 0, -1):
         tail = buf[-k:]
         if any(p.startswith(tail) for p in _PREFIXES):

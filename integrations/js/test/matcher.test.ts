@@ -144,3 +144,8 @@ test("a cut right after trailing punctuation is not spliced", () => {
 test("Markdown emphasis around a cut URL still repairs", () => {
   assert.equal(repair(`**${PAREN_BAD}?id=1**`, idx(`see ${PAREN_SRC}`))[0], `**${PAREN_SRC}**`);
 });
+
+test("glued text repairs when the source was also seen whole", () => {
+  const src = `{"u": "${GOOD}"} 另见${GOOD}中文`;
+  assert.equal(repair(`链接${BAD}说明`, idx(src))[0], `链接${GOOD}说明`);
+});

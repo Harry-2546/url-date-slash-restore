@@ -104,6 +104,9 @@ class SourceIndex:
         self.by_key: Dict[str, Set[str]] = {}
         # Source URL -> what followed it where the match stopped inside the URL.
         self.continuations: Dict[str, Set[str]] = {}
+        # Source URLs also seen whole (not cut at an ideograph): text glued onto
+        # such a URL in a reply is still taken as text, not as more URL.
+        self.seen_whole: Set[str] = set()
         self.max_urls = max_urls
 
     def add_urls(self, urls: List[str], trusted: bool = True) -> int:
@@ -136,6 +139,8 @@ class SourceIndex:
             raw = m.group(0)
             u = _strip(raw)
             n += self.add_urls([u], trusted)
+            if u in self.exact and not _IDEOGRAPH.match(text, m.end()):
+                self.seen_whole.add(u)
             if u in self.exact and _cut_inside(raw, text, m.end()):
                 conts = self.continuations.setdefault(u, set())
                 if len(conts) < 16:
@@ -227,7 +232,8 @@ def repair(text: str, index: SourceIndex) -> Tuple[str, List[dict]]:
             # A ")" of the URL's own: the source must have gone on the same way.
             # An ideograph: usually text glued onto the link, unless the source
             # itself went on with ideographs, then those must match too.
-            if (conts or m.string[m.end()] in _OPENER) and not _same_continuation(
+            bracket = m.string[m.end()] in _OPENER
+            if (bracket or (conts and src not in index.seen_whole)) and not _same_continuation(
                     _continuation(m.string, m.start() + len(u)), conts or set()):
                 events.append({"kind": "truncated", "url": u, "candidate": src})
                 return raw

@@ -321,3 +321,10 @@ def test_very_long_continuation_is_bounded():
     base = "https://example.org/2025/11/19/a(1)?q=" + "a" * 10000
     got, events = _fix(f"see {base}", base.replace("2025/11/19", "2025-11-19"))
     assert events[0]["kind"] == "truncated"
+
+
+def test_glued_text_repairs_when_source_also_seen_whole():
+    src = '{"u": "%s"} 另见%s中文' % (SRC, SRC)
+    got, events = _fix(src, f"链接{BROKEN}说明")
+    assert got == f"链接{SRC}说明"
+    assert events[0]["kind"] == "repaired"

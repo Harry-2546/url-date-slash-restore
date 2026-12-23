@@ -372,7 +372,10 @@ toward a spelling it merely thinks is more likely.
   ending in its own `)` with Chinese text glued right after it, a Markdown
   link whose text is the URL itself, and a URL seen with more than 16
   different endings after the cut. A stray unmatched `)` inside a source
-  URL (`.../a)b`) is not recognized as part of it.
+  URL (`.../a)b`) is not recognized as part of it. A date that comes after
+  the first `]` or `)` of a URL (`.../items[0]/2025/11/19`, an IPv6 host
+  `https://[2001:db8::1]/...`) is not repaired, because the URL is matched
+  only up to that bracket.
 - In a stream, Chinese text glued right onto a cut URL is held back until
   the next space or punctuation, so the repair sees the whole ending.
 
