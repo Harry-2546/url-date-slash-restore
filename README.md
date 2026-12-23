@@ -334,10 +334,10 @@ spelling is restored only in the direction models break links (a `-` back to
 the user's `/`), never the reverse (logged `wrong_direction`). Assistant
 messages are never sources.
 
-A URL that the matcher has to cut inside itself, at a `)` that closes a `(`
-of its own path (`.../Foo_(bar)`) or at a raw ideograph in the path, is
-repaired only when its source was cut at the same place and went on with the
-same text. Otherwise the repair would join the source's start to the model's
+A URL that the matcher has to cut inside itself, at a `)`, `]` or `}` that
+closes a bracket of its own (`.../Foo_(bar)`, `?filter[id]=1`) or at a raw
+ideograph in the path, is repaired only when its source was cut at the same
+place and went on with the same text. Otherwise the repair would join the source's start to the model's
 own ending, a URL no source contains, so it is left alone (logged
 `truncated`). Text glued onto a link (`...48217中文说明`) is still repaired.
 
@@ -364,6 +364,13 @@ toward a spelling it merely thinks is more likely.
   affected.
 - With a model that also rewrites non-date separators, only date-shaped
   slips are restored, on purpose.
+- A URL is cut at fullwidth or CJK punctuation (`（`, `，`, `。`) as text
+  glued onto it, even when the punctuation is raw inside an IRI path.
+  Such URLs are rare (browsers and tools send them percent-encoded), and
+  one cut there is compared only up to the cut.
+- Some cut URLs are left unrepaired that could have been repaired: a URL
+  ending in its own `)` with Chinese text glued right after it, and, in a
+  stream, an IRI path whose ideographs arrive in pieces.
 
 ## Tests
 

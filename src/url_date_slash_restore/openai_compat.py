@@ -101,9 +101,9 @@ def _safe_cut(buf: str) -> int:
     for last in URL_RE.finditer(buf):
         pass
     if last is not None and (last.end() == len(buf) or (
-            buf[last.end()] == ")" and _cut_inside(last.group(0), buf, last.end())
+            buf[last.end()] in ")]}" and _cut_inside(last.group(0), buf, last.end())
             and _CONT_RE.match(buf, last.end()).end() == len(buf))):
-        # A URL still being written, or one stopped at its own ")" whose rest
+        # A URL still being written, or one stopped at its own ")", "]" or "}" whose rest
         # is still arriving: repair() compares that rest with the source's.
         # (Ideographs are not held: Chinese text glued onto a link would stall
         # the stream, and a partial rest only ever blocks a repair.)

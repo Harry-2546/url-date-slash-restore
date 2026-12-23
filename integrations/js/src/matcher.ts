@@ -40,8 +40,8 @@ function strip(u: string): string {
   return u.slice(0, end);
 }
 
-// A match can stop while the URL goes on: at a ")" closing a "(" of its own
-// path, or at a raw ideograph in an IRI path. Such a match is repaired only
+// A match can stop while the URL goes on: at a ")", "]" or "}" closing a
+// bracket opened inside the URL, or at a raw ideograph in an IRI path. Such a match is repaired only
 // when its source was cut the same way and went on with the same text.
 const IDEOGRAPH = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 const CONT_SRC =
@@ -56,9 +56,11 @@ function count(s: string, ch: string): number {
   return n;
 }
 
+const OPENER: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+
 export function cutInside(u: string, text: string, end: number): boolean {
   const nxt = text.slice(end, end + 1);
-  if (nxt === ")") return count(u, "(") > count(u, ")");
+  if (Object.hasOwn(OPENER, nxt)) return count(u, OPENER[nxt]) > count(u, nxt);
   return nxt !== "" && IDEOGRAPH.test(nxt);
 }
 
@@ -69,14 +71,15 @@ export function continuation(text: string, end: number): string {
   const re = new RegExp(CONT_SRC, "y");
   re.lastIndex = end;
   const m = re.exec(text);
-  const c = m ? m[0] : "";
+  // Code points, not UTF-16 units, so the limit counts like Python's len().
+  const c = [...(m ? m[0] : "")];
   let e = c.length;
   while (e > 0 && CLOSERS.includes(c[e - 1])) e--;
-  return c.slice(0, Math.min(e, CONT_MAX + 1));
+  return c.slice(0, Math.min(e, CONT_MAX + 1)).join("");
 }
 
 function sameContinuation(replyCont: string, sourceConts: Set<string>): boolean {
-  return replyCont.length <= CONT_MAX && sourceConts.has(replyCont);
+  return [...replyCont].length <= CONT_MAX && sourceConts.has(replyCont);
 }
 
 export function key(u: string): string {
@@ -211,7 +214,7 @@ export function repair(text: string, index: SourceIndex): [string, RepairEvent[]
       // A ")" of the URL's own: the source must have gone on the same way. An
       // ideograph: usually text glued onto the link, unless the source itself
       // went on with ideographs, then those must match too.
-      if ((conts || text[end] === ")") && !sameContinuation(continuation(text, end), conts ?? new Set())) {
+      if ((conts || Object.hasOwn(OPENER, text[end] ?? "")) && !sameContinuation(continuation(text, end), conts ?? new Set())) {
         events.push({ kind: "truncated", url: u, candidate: src });
         return raw;
       }
