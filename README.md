@@ -334,6 +334,13 @@ spelling is restored only in the direction models break links (a `-` back to
 the user's `/`), never the reverse (logged `wrong_direction`). Assistant
 messages are never sources.
 
+A URL that the matcher has to cut inside itself, at a `)` that closes a `(`
+of its own path (`.../Foo_(bar)`) or at a raw ideograph in the path, is
+repaired only when its source was cut at the same place and went on with the
+same text. Otherwise the repair would join the source's start to the model's
+own ending, a URL no source contains, so it is left alone (logged
+`truncated`). Text glued onto a link (`...48217中文说明`) is still repaired.
+
 The package only ever copies real source text back. It never edits a URL
 toward a spelling it merely thinks is more likely.
 

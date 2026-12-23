@@ -286,3 +286,24 @@ def test_text_stream_repairer_error_keeps_held_text(monkeypatch):
         r.flush()
     assert r.flush(repair=False) == "https://example.org/news/2025-"
     monkeypatch.setattr(oc, "_fix", real)
+
+
+def test_stream_equals_plain_for_url_with_own_paren():
+    # The ")" ends the match but belongs to the URL: the stream holds the rest
+    # back so repair() sees the same suffix it would see unsplit.
+    src = "https://example.org/" + S.join(D) + "/a(1)?id=1"
+    bad = "https://example.org/" + H.join(D) + "/a(1)"
+    idx = index_messages(_req(("tool", src)))
+    rng = random.Random(4321)
+    for text in (f"go {bad}?id=1 ok", f"go {bad}?id=2 ok", f"[x]({bad}?id=1).", f"{bad}?id=1"):
+        expect = repair(text, idx)[0]
+        for _ in range(60):
+            sizes = rng.choice([[1], [1, 2, 3], [5, 17]])
+            chunks = _chunks_for(text, None, sizes, rng)
+            rep = StreamRepairer(idx)
+            out = [rep.chunk(copy.deepcopy(c)) for c in chunks]
+            tail = rep.finish()
+            if tail:
+                out.append(tail)
+            assert _collect(out)[0] == expect, (text, sizes)
+    assert repair(f"go {bad}?id=1 ok", idx)[0] == f"go {src} ok"

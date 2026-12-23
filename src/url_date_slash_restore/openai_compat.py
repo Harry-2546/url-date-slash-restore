@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from .matcher import URL_RE, SourceIndex, repair
+from .matcher import URL_RE, SourceIndex, _continuation, _cut_inside, repair
 
 # role -> trusted
 SOURCE_ROLES = {"system": True, "developer": True, "tool": True, "function": True, "user": False}
@@ -100,7 +100,13 @@ def _safe_cut(buf: str) -> int:
     last = None
     for last in URL_RE.finditer(buf):
         pass
-    if last is not None and last.end() == len(buf):
+    if last is not None and (last.end() == len(buf) or (
+            buf[last.end()] == ")" and _cut_inside(last.group(0), buf, last.end())
+            and last.end() + len(_continuation(buf, last.end())) == len(buf))):
+        # A URL still being written, or one stopped at its own ")" whose rest
+        # is still arriving: repair() compares that rest with the source's.
+        # (Ideographs are not held: Chinese text glued onto a link would stall
+        # the stream, and a partial rest only ever blocks a repair.)
         return last.start()
     for k in range(min(len(buf), 8), 0, -1):
         tail = buf[-k:]

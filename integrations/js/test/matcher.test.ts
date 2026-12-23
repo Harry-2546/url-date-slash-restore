@@ -68,3 +68,31 @@ test("__proto__ keys stay own properties and binary arrays are skipped", () => {
   const j = new SourceIndex();
   assert.equal(j.addValue({ data: new Uint8Array(1000) }), 0);
 });
+
+// A match that stops inside the URL (its own ")" or a raw ideograph) is only
+// repaired when the source went on the same way.
+const PAREN_SRC = "https://example.org/2025/11/19/a(1)?id=1";
+const PAREN_BAD = "https://example.org/2025-11-19/a(1)";
+
+test("own paren with another suffix is not spliced", () => {
+  const [out, events] = repair(`go ${PAREN_BAD}?id=2`, idx(`see ${PAREN_SRC}`));
+  assert.equal(out, `go ${PAREN_BAD}?id=2`);
+  assert.deepEqual(events.map((e) => e.kind), ["truncated"]);
+});
+
+test("own paren with the same suffix is repaired", () => {
+  assert.equal(repair(`go ${PAREN_BAD}?id=1 ok`, idx(`see ${PAREN_SRC}`))[0], `go ${PAREN_SRC} ok`);
+  assert.equal(repair(`[x](${PAREN_BAD}?id=1).`, idx(`see ${PAREN_SRC}`))[0], `[x](${PAREN_SRC}).`);
+});
+
+test("ideograph path with another suffix is not spliced", () => {
+  const src = '{"url": "https://example.org/news/2025/11/19/甲"}';
+  const [out, events] = repair("https://example.org/news/2025-11-19/乙", idx(src));
+  assert.equal(out, "https://example.org/news/2025-11-19/乙");
+  assert.equal(events[0].kind, "truncated");
+  assert.equal(repair("见https://example.org/news/2025-11-19/甲。", idx(src))[0], "见https://example.org/news/2025/11/19/甲。");
+});
+
+test("text glued after a URL is still repaired when the source was not cut", () => {
+  assert.equal(repair(`链接${BAD}中文说明`, idx(`"${GOOD}"`))[0], `链接${GOOD}中文说明`);
+});
