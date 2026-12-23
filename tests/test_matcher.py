@@ -2,7 +2,7 @@
 import json
 import re
 
-from url_date_slash_restore.matcher import SourceIndex, key, repair, repair_value
+from url_date_slash_restore.matcher import SourceIndex, extract, key, repair, repair_value
 
 S, H = "/", "-"
 HOST = "https://a.example.com"
@@ -334,3 +334,11 @@ def test_source_cut_at_own_paren_is_not_seen_whole():
     got, events = _fix(f"see {PAREN_SRC}", "https://example.org/2025-11-19/a(1中文")
     assert got == "https://example.org/2025-11-19/a(1中文"
     assert events[0]["kind"] == "truncated"
+
+
+def test_add_urls_without_context_never_splices_at_an_ideograph():
+    idx = SourceIndex()
+    idx.add_urls(extract("see https://example.org/2025/11/19/新闻"))
+    reply = "go https://example.org/2025-11-19/修订版"
+    got, events = repair(reply, idx)
+    assert got == reply and events[0]["kind"] == "truncated"

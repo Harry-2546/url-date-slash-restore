@@ -223,10 +223,11 @@ export function repair(text: string, index: SourceIndex): [string, RepairEvent[]
     if (cutInside(raw, text, end)) {
       const conts = index.continuations.get(src);
       // A ")" of the URL's own: the source must have gone on the same way. An
-      // ideograph: usually text glued onto the link, unless the source itself
-      // went on with ideographs, then those must match too.
+      // ideograph: text glued onto the link if the source was seen whole,
+      // otherwise the source's ideographs must match too. A URL indexed through
+      // addUrls has no context, so it is never seen whole.
       const bracket = Object.hasOwn(OPENER, text[end] ?? "");
-      if ((bracket || (conts && !index.seenWhole.has(src))) && !sameContinuation(continuation(text, offset + u.length), conts ?? new Set())) {
+      if ((bracket || !index.seenWhole.has(src)) && !sameContinuation(continuation(text, offset + u.length), conts ?? new Set())) {
         events.push({ kind: "truncated", url: u, candidate: src });
         return raw;
       }
