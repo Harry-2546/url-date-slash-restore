@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "url-date-slash-restore"
-version = "0.5.0"
+version = "0.5.1"
 description = "Restore URLs an LLM rewrote while copying them (e.g. /2026/12/09/ -> /2026-12-09/) in replies and tool-call arguments. Library + proxy for OpenAI Chat Completions, OpenAI Responses and Anthropic Messages APIs, plus Pydantic AI and LangChain adapters."
 readme = "README.md"
 license = "MIT"

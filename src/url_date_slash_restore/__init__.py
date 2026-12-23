@@ -24,4 +24,4 @@ __all__ = ["SourceIndex", "extract", "repair", "repair_value",
            "StreamRepairer", "TextStreamRepairer", "index_messages", "repair_completion",
            "ResponsesStreamRepairer", "index_responses_request", "repair_response",
            "AnthropicStreamRepairer", "index_anthropic_request", "repair_message"]
-__version__ = "0.5.0"
+__version__ = "0.5.1"

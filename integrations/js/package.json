@@ -1,6 +1,6 @@
 {
   "name": "url-date-slash-restore",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "pi extension and OpenCode/Kilo plugin that put back URLs whose date path the model rewrote (/2025/11/19/ written as /2025-11-19/).",
   "type": "module",
   "license": "MIT",
