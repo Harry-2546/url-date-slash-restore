@@ -103,6 +103,9 @@ export class SourceIndex {
   readonly byKey = new Map<string, Set<string>>();
   /** Source URL -> what followed it where the match stopped inside the URL. */
   readonly continuations = new Map<string, Set<string>>();
+  /** Source URLs also seen whole (not cut at an ideograph): text glued onto
+   * such a URL in a reply is still taken as text, not as more URL. */
+  readonly seenWhole = new Set<string>();
 
   readonly maxUrls: number;
 
@@ -140,6 +143,7 @@ export class SourceIndex {
       const u = strip(raw);
       n += this.addUrls([u], trusted);
       const end = m.index! + raw.length;
+      if (this.exact.has(u) && !IDEOGRAPH.test(t.slice(end, end + 1))) this.seenWhole.add(u);
       if (this.exact.has(u) && cutInside(raw, t, end)) {
         let conts = this.continuations.get(u);
         if (!conts) this.continuations.set(u, (conts = new Set()));
@@ -220,7 +224,8 @@ export function repair(text: string, index: SourceIndex): [string, RepairEvent[]
       // A ")" of the URL's own: the source must have gone on the same way. An
       // ideograph: usually text glued onto the link, unless the source itself
       // went on with ideographs, then those must match too.
-      if ((conts || Object.hasOwn(OPENER, text[end] ?? "")) && !sameContinuation(continuation(text, offset + u.length), conts ?? new Set())) {
+      const bracket = Object.hasOwn(OPENER, text[end] ?? "");
+      if ((bracket || (conts && !index.seenWhole.has(src))) && !sameContinuation(continuation(text, offset + u.length), conts ?? new Set())) {
         events.push({ kind: "truncated", url: u, candidate: src });
         return raw;
       }

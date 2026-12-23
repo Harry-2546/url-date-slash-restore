@@ -326,3 +326,20 @@ def test_stream_ideograph_path_not_repaired_on_a_shorter_prefix():
         if tail:
             out.append(tail)
         assert _collect(out)[0] == expect, cut
+
+
+def test_stream_equals_plain_for_adjacent_markdown_links():
+    src = "https://example.org/" + S.join(D) + "/a(1)?id=1"
+    bad = "https://example.org/" + H.join(D) + "/a(1)?id=1"
+    idx = index_messages(_req(("tool", f"see [a]({src})[b](https://other.org/x)")))
+    text = f"[a]({bad})[b](https://other.org/x)"
+    expect = repair(text, idx)[0]
+    assert "2025" not in expect and S.join(D) in expect
+    for cut in range(1, len(text)):
+        rep = StreamRepairer(idx)
+        out = [rep.chunk({"id": "x", "choices": [{"index": 0, "delta": {"content": p}}]})
+               for p in (text[:cut], text[cut:])]
+        tail = rep.finish()
+        if tail:
+            out.append(tail)
+        assert _collect(out)[0] == expect, cut
