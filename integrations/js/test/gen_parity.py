@@ -12,8 +12,8 @@ from url_date_slash_restore.matcher import SourceIndex, repair, repair_value  # 
 
 rng = random.Random(20261218)
 HOSTS = ["example.org", "www.cnbc.com", "news.example.co.uk", "example.org:8080", "blog.example.com"]
-SLUGS = ["48217", "nvidia-earnings", "a-b-c", "index.html", "q3-2026", "x", "a(1", "wiki/"]
-TAILS = ["", ".", ",", ")", "\"", "\\n", "。", "，看看", "?a=1&b=2-3", "#frag", " and more", "!", "\\\"}", ")?id=1", ")?id=2", ")).", "甲", "乙", "甲。"]
+SLUGS = ["48217", "nvidia-earnings", "a-b-c", "index.html", "q3-2026", "x", "a(1", "wiki/", "s?f[id", "e" + "\U0001F600" * 3]
+TAILS = ["", ".", ",", ")", "\"", "\\n", "。", "，看看", "?a=1&b=2-3", "#frag", " and more", "!", "\\\"}", ")?id=1", ")?id=2", ")).", "甲", "乙", "甲。", "]=1", "]=2", "}x"]
 
 
 def date_path():

@@ -46,9 +46,9 @@ def _strip(u: str) -> str:
     return u.rstrip(_TRAIL)
 
 
-# A match can stop while the URL itself goes on: at a ")" that closes a "(" of
-# its own path (Wikipedia-style "Foo_(bar)") or at a raw ideograph in an IRI
-# path. Repairing only the part before the stop would splice a source prefix
+# A match can stop while the URL itself goes on: at a ")", "]" or "}" that
+# closes a bracket opened inside the URL (Wikipedia-style "Foo_(bar)", query
+# keys like "filter[id]") or at a raw ideograph in an IRI path. Repairing only the part before the stop would splice a source prefix
 # onto the model's own suffix, a URL that never appeared anywhere. Such a match
 # is repaired only when its source was cut the same way and went on with the
 # same text (its "continuation").
@@ -58,10 +58,13 @@ _CONT_MAX = 256
 _CLOSERS = ")]}>" + _TRAIL
 
 
+_OPENER = {")": "(", "]": "[", "}": "{"}
+
+
 def _cut_inside(u: str, text: str, end: int) -> bool:
     nxt = text[end:end + 1]
-    if nxt == ")":
-        return u.count("(") > u.count(")")
+    if nxt in _OPENER and nxt:
+        return u.count(_OPENER[nxt]) > u.count(nxt)
     return bool(nxt) and _IDEOGRAPH.match(nxt) is not None
 
 
@@ -219,7 +222,7 @@ def repair(text: str, index: SourceIndex) -> Tuple[str, List[dict]]:
             # A ")" of the URL's own: the source must have gone on the same way.
             # An ideograph: usually text glued onto the link, unless the source
             # itself went on with ideographs, then those must match too.
-            if (conts or m.string[m.end()] == ")") and not _same_continuation(
+            if (conts or m.string[m.end()] in _OPENER) and not _same_continuation(
                     _continuation(m.string, m.end()), conts or set()):
                 events.append({"kind": "truncated", "url": u, "candidate": src})
                 return raw

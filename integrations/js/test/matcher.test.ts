@@ -116,3 +116,18 @@ test("a long continuation differing after a closer is never spliced", () => {
     assert.equal(events[0].kind, "truncated", sep);
   }
 });
+
+test("query brackets are cut the same way as parentheses", () => {
+  const src = "https://example.org/2025/11/19/search?filter[id]=1";
+  const bad = src.replace("2025/11/19", "2025-11-19");
+  const [out, events] = repair(bad.slice(0, -1) + "2", idx(`see ${src}`));
+  assert.equal(out, bad.slice(0, -1) + "2");
+  assert.equal(events[0].kind, "truncated");
+  assert.equal(repair(`[x](${bad})`, idx(JSON.stringify({ url: src })))[0], `[x](${src})`);
+});
+
+test("the continuation limit counts code points like Python", () => {
+  const base = "https://example.org/2025/11/19/a(1)" + "😀".repeat(200);
+  const [out] = repair(base.replace("2025/11/19", "2025-11-19"), idx(`see ${base}`));
+  assert.equal(out, base);
+});

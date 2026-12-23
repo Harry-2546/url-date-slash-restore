@@ -287,3 +287,14 @@ def test_long_continuation_differing_after_a_closer_never_spliced():
         got, events = _fix(f"see {base}{sep}1", base.replace("2025/11/19", "2025-11-19") + f"{sep}2")
         assert events[0]["kind"] == "truncated", sep
         assert "2025-11-19" in got
+
+
+def test_query_brackets_cut_the_same_way():
+    src = "https://example.org/2025/11/19/search?filter[id]=1"
+    bad = src.replace("2025/11/19", "2025-11-19")
+    got, events = _fix(f"see {src}", bad[:-1] + "2")
+    assert got == bad[:-1] + "2" and events[0]["kind"] == "truncated"
+    got, _ = _fix(json.dumps({"url": src}), f"[x]({bad})")
+    assert got == f"[x]({src})"
+    got, events = _fix(f"see {src.replace('[id]', '{id}')}", bad.replace("[id]", "{id}")[:-1] + "2")
+    assert events[0]["kind"] == "truncated"
