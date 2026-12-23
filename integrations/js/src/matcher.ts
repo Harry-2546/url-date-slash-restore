@@ -69,10 +69,10 @@ export function continuation(text: string, end: number): string {
   const re = new RegExp(CONT_SRC, "y");
   re.lastIndex = end;
   const m = re.exec(text);
-  let c = (m ? m[0] : "").slice(0, CONT_MAX + 1);
+  const c = m ? m[0] : "";
   let e = c.length;
   while (e > 0 && CLOSERS.includes(c[e - 1])) e--;
-  return c.slice(0, e);
+  return c.slice(0, Math.min(e, CONT_MAX + 1));
 }
 
 function sameContinuation(replyCont: string, sourceConts: Set<string>): boolean {
