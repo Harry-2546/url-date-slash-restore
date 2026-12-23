@@ -155,3 +155,12 @@ test("a source cut at its own paren is not seen whole", () => {
   assert.equal(out, "https://example.org/2025-11-19/a(1中文");
   assert.equal(events[0].kind, "truncated");
 });
+
+test("addUrls without context never splices at an ideograph", () => {
+  const index = new SourceIndex();
+  index.addUrls(extract("see https://example.org/2025/11/19/新闻"));
+  const reply = "go https://example.org/2025-11-19/修订版";
+  const [out, events] = repair(reply, index);
+  assert.equal(out, reply);
+  assert.equal(events[0].kind, "truncated");
+});

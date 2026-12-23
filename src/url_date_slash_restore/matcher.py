@@ -231,10 +231,11 @@ def repair(text: str, index: SourceIndex) -> Tuple[str, List[dict]]:
         if _cut_inside(raw, m.string, m.end()):
             conts = index.continuations.get(src)
             # A ")" of the URL's own: the source must have gone on the same way.
-            # An ideograph: usually text glued onto the link, unless the source
-            # itself went on with ideographs, then those must match too.
+            # An ideograph: text glued onto the link if the source was seen whole,
+            # otherwise the source's ideographs must match too. A URL indexed
+            # through add_urls has no context, so it is never seen whole.
             bracket = m.string[m.end()] in _OPENER
-            if (bracket or (conts and src not in index.seen_whole)) and not _same_continuation(
+            if (bracket or src not in index.seen_whole) and not _same_continuation(
                     _continuation(m.string, m.start() + len(u)), conts or set()):
                 events.append({"kind": "truncated", "url": u, "candidate": src})
                 return raw

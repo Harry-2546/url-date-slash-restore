@@ -339,7 +339,10 @@ closes a bracket of its own (`.../Foo_(bar)`, `?filter[id]=1`) or at a raw
 ideograph in the path, is repaired only when its source was cut at the same
 place and went on with the same text. Otherwise the repair would join the source's start to the model's
 own ending, a URL no source contains, so it is left alone (logged
-`truncated`). Text glued onto a link (`...48217中文说明`) is still repaired.
+`truncated`). Text glued onto a link (`...48217中文说明`) is still repaired
+when the source held the whole URL. That needs the source's text, so index
+with `add_text`. A URL given to `add_urls` alone has no context, and a
+reply cut at an ideograph is not repaired against it.
 
 The package only ever copies real source text back. It never edits a URL
 toward a spelling it merely thinks is more likely.
