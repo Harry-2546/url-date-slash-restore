@@ -264,3 +264,18 @@ def test_text_glued_after_url_still_repaired_when_source_was_not_cut():
     got, events = _fix(f'"{SRC}"', f"链接{BROKEN}中文说明")
     assert got == f"链接{SRC}中文说明"
     assert events[0]["kind"] == "repaired"
+
+
+def test_cut_source_ending_in_prose_or_markdown_still_repairs():
+    got, _ = _fix(f"[x]({PAREN_SRC})", f"go {PAREN_BAD}?id=1 ok")
+    assert got == f"go {PAREN_SRC} ok"
+    wiki = "https://en.wikipedia.org/wiki/2025/11/19/Foo_(bar)"
+    got, _ = _fix(f"see {wiki}.", wiki.replace("2025/11/19", "2025-11-19"))
+    assert got == wiki
+
+
+def test_long_continuation_never_spliced():
+    base = "https://example.org/2025/11/19/a(1)?q=" + "a" * 300
+    got, events = _fix(f"see {base}1", base.replace("2025/11/19", "2025-11-19") + "2")
+    assert events[0]["kind"] == "truncated"
+    assert got.endswith("2") and "2025-11-19" in got

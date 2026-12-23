@@ -62,18 +62,21 @@ export function cutInside(u: string, text: string, end: number): boolean {
   return nxt !== "" && IDEOGRAPH.test(nxt);
 }
 
+/** What follows a cut match, without the punctuation or closing brackets that
+ * may end it in prose or Markdown. Longer than CONT_MAX: kept one char over the
+ * limit, so it never compares equal and the match is left alone. */
 export function continuation(text: string, end: number): string {
   const re = new RegExp(CONT_SRC, "y");
   re.lastIndex = end;
   const m = re.exec(text);
-  return (m ? m[0] : "").slice(0, CONT_MAX);
+  let c = (m ? m[0] : "").slice(0, CONT_MAX + 1);
+  let e = c.length;
+  while (e > 0 && CLOSERS.includes(c[e - 1])) e--;
+  return c.slice(0, e);
 }
 
 function sameContinuation(replyCont: string, sourceConts: Set<string>): boolean {
-  for (const c of sourceConts) {
-    if (replyCont.startsWith(c) && [...replyCont.slice(c.length)].every((ch) => CLOSERS.includes(ch))) return true;
-  }
-  return false;
+  return replyCont.length <= CONT_MAX && sourceConts.has(replyCont);
 }
 
 export function key(u: string): string {
