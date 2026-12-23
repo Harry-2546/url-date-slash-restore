@@ -132,10 +132,11 @@ class SourceIndex:
             raw = m.group(0)
             u = _strip(raw)
             n += self.add_urls([u], trusted)
-            if u in self.exact and raw == u and _cut_inside(u, text, m.end()):
+            if u in self.exact and _cut_inside(raw, text, m.end()):
                 conts = self.continuations.setdefault(u, set())
                 if len(conts) < 16:
-                    conts.add(_continuation(text, m.end()))
+                    # From the end of u: trailing ".,;:!?" stripped off u belong to the rest.
+                    conts.add(_continuation(text, m.start() + len(u)))
         return n
 
 
@@ -217,13 +218,13 @@ def repair(text: str, index: SourceIndex) -> Tuple[str, List[dict]]:
         if (user_only or typed) and not restores_slashes(u, src):
             events.append({"kind": "wrong_direction", "url": u, "candidate": src})
             return raw
-        if raw == u and _cut_inside(u, m.string, m.end()):
+        if _cut_inside(raw, m.string, m.end()):
             conts = index.continuations.get(src)
             # A ")" of the URL's own: the source must have gone on the same way.
             # An ideograph: usually text glued onto the link, unless the source
             # itself went on with ideographs, then those must match too.
             if (conts or m.string[m.end()] in _OPENER) and not _same_continuation(
-                    _continuation(m.string, m.end()), conts or set()):
+                    _continuation(m.string, m.start() + len(u)), conts or set()):
                 events.append({"kind": "truncated", "url": u, "candidate": src})
                 return raw
         events.append({"kind": "repaired", "from": u, "to": src,

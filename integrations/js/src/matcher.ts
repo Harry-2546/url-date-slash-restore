@@ -135,10 +135,11 @@ export class SourceIndex {
       const u = strip(raw);
       n += this.addUrls([u], trusted);
       const end = m.index! + raw.length;
-      if (this.exact.has(u) && raw === u && cutInside(u, t, end)) {
+      if (this.exact.has(u) && cutInside(raw, t, end)) {
         let conts = this.continuations.get(u);
         if (!conts) this.continuations.set(u, (conts = new Set()));
-        if (conts.size < 16) conts.add(continuation(t, end));
+        // From the end of u: trailing ".,;:!?" stripped off u belong to the rest.
+        if (conts.size < 16) conts.add(continuation(t, m.index! + u.length));
       }
     }
     return n;
@@ -209,12 +210,12 @@ export function repair(text: string, index: SourceIndex): [string, RepairEvent[]
       return raw;
     }
     const end = offset + raw.length;
-    if (raw === u && cutInside(u, text, end)) {
+    if (cutInside(raw, text, end)) {
       const conts = index.continuations.get(src);
       // A ")" of the URL's own: the source must have gone on the same way. An
       // ideograph: usually text glued onto the link, unless the source itself
       // went on with ideographs, then those must match too.
-      if ((conts || Object.hasOwn(OPENER, text[end] ?? "")) && !sameContinuation(continuation(text, end), conts ?? new Set())) {
+      if ((conts || Object.hasOwn(OPENER, text[end] ?? "")) && !sameContinuation(continuation(text, offset + u.length), conts ?? new Set())) {
         events.push({ kind: "truncated", url: u, candidate: src });
         return raw;
       }
