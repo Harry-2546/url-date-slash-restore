@@ -96,3 +96,15 @@ test("ideograph path with another suffix is not spliced", () => {
 test("text glued after a URL is still repaired when the source was not cut", () => {
   assert.equal(repair(`链接${BAD}中文说明`, idx(`"${GOOD}"`))[0], `链接${GOOD}中文说明`);
 });
+
+test("a cut source ending in prose or Markdown still repairs", () => {
+  assert.equal(repair(`go ${PAREN_BAD}?id=1 ok`, idx(`[x](${PAREN_SRC})`))[0], `go ${PAREN_SRC} ok`);
+  const wiki = "https://en.wikipedia.org/wiki/2025/11/19/Foo_(bar)";
+  assert.equal(repair(wiki.replace("2025/11/19", "2025-11-19"), idx(`see ${wiki}.`))[0], wiki);
+});
+
+test("a continuation over the limit is never spliced", () => {
+  const base = "https://example.org/2025/11/19/a(1)?q=" + "a".repeat(300);
+  const [, events] = repair(base.replace("2025/11/19", "2025-11-19") + "2", idx(`see ${base}1`));
+  assert.equal(events[0].kind, "truncated");
+});
