@@ -328,3 +328,9 @@ def test_glued_text_repairs_when_source_also_seen_whole():
     got, events = _fix(src, f"链接{BROKEN}说明")
     assert got == f"链接{SRC}说明"
     assert events[0]["kind"] == "repaired"
+
+
+def test_source_cut_at_own_paren_is_not_seen_whole():
+    got, events = _fix(f"see {PAREN_SRC}", "https://example.org/2025-11-19/a(1中文")
+    assert got == "https://example.org/2025-11-19/a(1中文"
+    assert events[0]["kind"] == "truncated"

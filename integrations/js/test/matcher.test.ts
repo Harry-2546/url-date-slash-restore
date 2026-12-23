@@ -149,3 +149,9 @@ test("glued text repairs when the source was also seen whole", () => {
   const src = `{"u": "${GOOD}"} 另见${GOOD}中文`;
   assert.equal(repair(`链接${BAD}说明`, idx(src))[0], `链接${GOOD}说明`);
 });
+
+test("a source cut at its own paren is not seen whole", () => {
+  const [out, events] = repair("https://example.org/2025-11-19/a(1中文", idx(`see ${PAREN_SRC}`));
+  assert.equal(out, "https://example.org/2025-11-19/a(1中文");
+  assert.equal(events[0].kind, "truncated");
+});
