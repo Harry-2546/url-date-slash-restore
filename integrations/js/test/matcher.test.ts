@@ -140,3 +140,7 @@ test("a cut right after trailing punctuation is not spliced", () => {
   assert.equal(events[0].kind, "truncated");
   assert.equal(repair(`go ${bad} ok`, idx(`see ${src}`))[0], `go ${src} ok`);
 });
+
+test("Markdown emphasis around a cut URL still repairs", () => {
+  assert.equal(repair(`**${PAREN_BAD}?id=1**`, idx(`see ${PAREN_SRC}`))[0], `**${PAREN_SRC}**`);
+});

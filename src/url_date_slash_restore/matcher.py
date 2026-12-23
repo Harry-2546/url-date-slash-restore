@@ -55,7 +55,10 @@ def _strip(u: str) -> str:
 _IDEOGRAPH = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _CONT_RE = re.compile(r"[^\s<>\"'`\\" + _CJK_STOP.replace("\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff", "") + "]*")
 _CONT_MAX = 256
-_CLOSERS = ")]}>" + _TRAIL
+_CONT_SCAN = 4096  # never scan further than this for one continuation
+# Dropped from the end of a continuation before comparing: sentence punctuation,
+# closing brackets, and Markdown emphasis around a link (**url**, ~~url~~).
+_CLOSERS = ")]}>*~" + _TRAIL
 
 
 _OPENER = {")": "(", "]": "[", "}": "{"}
@@ -72,7 +75,8 @@ def _continuation(text: str, end: int) -> str:
     """What follows a cut match, without the punctuation or closing brackets that
     may end it in prose or Markdown. Longer than _CONT_MAX: kept one char over the
     limit, so it never compares equal and the match is left alone."""
-    c = _CONT_RE.match(text, end).group(0).rstrip(_CLOSERS)
+    run = _CONT_RE.match(text, end, end + _CONT_SCAN).group(0)
+    c = run.rstrip(_CLOSERS) if len(run) < _CONT_SCAN else run
     return c if len(c) <= _CONT_MAX else c[:_CONT_MAX + 1]
 
 

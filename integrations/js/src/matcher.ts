@@ -48,7 +48,10 @@ const CONT_SRC =
   "[^\\s<>\"'`\\\\" +
   "\u2018\u2019\u201c\u201d\u2014\u2026\u3000-\u303f\uff00-\uffef]*";
 const CONT_MAX = 256;
-const CLOSERS = ")]}>" + TRAIL;
+const CONT_SCAN = 4096; // never scan further than this for one continuation
+// Dropped from the end of a continuation before comparing: sentence punctuation,
+// closing brackets, and Markdown emphasis around a link (**url**, ~~url~~).
+const CLOSERS = ")]}>*~" + TRAIL;
 
 function count(s: string, ch: string): number {
   let n = 0;
@@ -68,13 +71,15 @@ export function cutInside(u: string, text: string, end: number): boolean {
  * may end it in prose or Markdown. Longer than CONT_MAX: kept one char over the
  * limit, so it never compares equal and the match is left alone. */
 export function continuation(text: string, end: number): string {
-  const re = new RegExp(CONT_SRC, "y");
+  // "u": the bound counts code points, like Python's endpos slice.
+  const re = new RegExp(CONT_SRC.slice(0, -1) + `{0,${CONT_SCAN}}`, "uy");
   re.lastIndex = end;
   const m = re.exec(text);
-  // Code points, not UTF-16 units, so the limit counts like Python's len().
-  const c = [...(m ? m[0] : "")];
+  const run = m ? m[0] : "";
+  // Code points, not UTF-16 units, so the limits count like Python's len().
+  const c = [...run].slice(0, CONT_SCAN);
   let e = c.length;
-  while (e > 0 && CLOSERS.includes(c[e - 1])) e--;
+  if (e < CONT_SCAN) while (e > 0 && CLOSERS.includes(c[e - 1])) e--;
   return c.slice(0, Math.min(e, CONT_MAX + 1)).join("");
 }
 
