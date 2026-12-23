@@ -31,9 +31,8 @@ from typing import Any, Dict, List, Set, Tuple
 # CJK ideographs, fullwidth forms, curly quotes, ellipsis and em dash also end
 # a URL: Chinese/Japanese replies often glue text straight onto a link with no
 # space, and swallowing it made the URL miss its source. Trade-off: an IRI with
-# raw ideographs in its path is cut at the first one (source and reply are cut
-# by the same rule, so this cannot cause a wrong repair); percent-encoded URLs
-# are unaffected.
+# raw ideographs in its path is cut at the first one; repair() then checks what
+# followed the cut (see _cut_inside). Percent-encoded URLs are unaffected.
 _CJK_STOP = (
     "\u2018\u2019\u201c\u201d\u2014\u2026"
     "\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef"
@@ -45,6 +44,35 @@ _SEP = re.compile(r"[/-]")
 
 def _strip(u: str) -> str:
     return u.rstrip(_TRAIL)
+
+
+# A match can stop while the URL itself goes on: at a ")" that closes a "(" of
+# its own path (Wikipedia-style "Foo_(bar)") or at a raw ideograph in an IRI
+# path. Repairing only the part before the stop would splice a source prefix
+# onto the model's own suffix, a URL that never appeared anywhere. Such a match
+# is repaired only when its source was cut the same way and went on with the
+# same text (its "continuation").
+_IDEOGRAPH = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_CONT_RE = re.compile(r"[^\s<>\"'`\\" + _CJK_STOP.replace("\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff", "") + "]*")
+_CONT_MAX = 256
+_CLOSERS = ")]}>" + _TRAIL
+
+
+def _cut_inside(u: str, text: str, end: int) -> bool:
+    nxt = text[end:end + 1]
+    if nxt == ")":
+        return u.count("(") > u.count(")")
+    return bool(nxt) and _IDEOGRAPH.match(nxt) is not None
+
+
+def _continuation(text: str, end: int) -> str:
+    return _CONT_RE.match(text, end).group(0)[:_CONT_MAX]
+
+
+def _same_continuation(reply_cont: str, source_conts: Set[str]) -> bool:
+    """The reply goes on like one of the source occurrences, give or take closers after it."""
+    return any(reply_cont.startswith(c) and all(ch in _CLOSERS for ch in reply_cont[len(c):])
+               for c in source_conts)
 
 
 def key(u: str) -> str:
@@ -65,6 +93,8 @@ class SourceIndex:
         self.exact: Set[str] = set()
         self.trusted: Set[str] = set()
         self.by_key: Dict[str, Set[str]] = {}
+        # Source URL -> what followed it where the match stopped inside the URL.
+        self.continuations: Dict[str, Set[str]] = {}
         self.max_urls = max_urls
 
     def add_urls(self, urls: List[str], trusted: bool = True) -> int:
@@ -89,7 +119,19 @@ class SourceIndex:
         return n
 
     def add_text(self, text: str, trusted: bool = True) -> int:
-        return self.add_urls(extract(text), trusted)
+        if not text:
+            return 0
+        text = text.replace("\\/", "/")
+        n = 0
+        for m in URL_RE.finditer(text):
+            raw = m.group(0)
+            u = _strip(raw)
+            n += self.add_urls([u], trusted)
+            if u in self.exact and raw == u and _cut_inside(u, text, m.end()):
+                conts = self.continuations.setdefault(u, set())
+                if len(conts) < 16:
+                    conts.add(_continuation(text, m.end()))
+        return n
 
 
 # A date inside a URL: year-first (2026/11/17, 2026-11, 2026/1/7) or
@@ -133,7 +175,10 @@ def repair(text: str, index: SourceIndex) -> Tuple[str, List[dict]]:
     Event kinds: repaired; ambiguous (several sources match); not_date (one
     source matches but no date separator changed, so the URL is left alone);
     wrong_direction (a user's spelling is involved and the change would turn
-    slashes into hyphens, the reverse of the known model slip).
+    slashes into hyphens, the reverse of the known model slip); truncated (the
+    match stopped inside the URL, at its own ")" or at an ideograph, and the
+    rest does not match how the source went on, so a repair would splice the
+    source onto a suffix no source has).
     """
     events: List[dict] = []
     if not text or not index.exact:
@@ -167,6 +212,15 @@ def repair(text: str, index: SourceIndex) -> Tuple[str, List[dict]]:
         if (user_only or typed) and not restores_slashes(u, src):
             events.append({"kind": "wrong_direction", "url": u, "candidate": src})
             return raw
+        if raw == u and _cut_inside(u, m.string, m.end()):
+            conts = index.continuations.get(src)
+            # A ")" of the URL's own: the source must have gone on the same way.
+            # An ideograph: usually text glued onto the link, unless the source
+            # itself went on with ideographs, then those must match too.
+            if (conts or m.string[m.end()] == ")") and not _same_continuation(
+                    _continuation(m.string, m.end()), conts or set()):
+                events.append({"kind": "truncated", "url": u, "candidate": src})
+                return raw
         events.append({"kind": "repaired", "from": u, "to": src,
                        "source": "user" if user_only else "trusted"})
         return src + tail

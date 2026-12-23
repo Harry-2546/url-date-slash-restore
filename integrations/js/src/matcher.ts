@@ -27,7 +27,8 @@ export type RepairEvent =
   | { kind: "repaired"; from: string; to: string; source: "user" | "trusted" }
   | { kind: "ambiguous"; url: string; candidates: string[] }
   | { kind: "not_date"; url: string; candidate: string }
-  | { kind: "wrong_direction"; url: string; candidate: string };
+  | { kind: "wrong_direction"; url: string; candidate: string }
+  | { kind: "truncated"; url: string; candidate: string };
 
 function urlRe(): RegExp {
   return new RegExp(URL_SRC, "g");
@@ -37,6 +38,42 @@ function strip(u: string): string {
   let end = u.length;
   while (end > 0 && TRAIL.includes(u[end - 1])) end--;
   return u.slice(0, end);
+}
+
+// A match can stop while the URL goes on: at a ")" closing a "(" of its own
+// path, or at a raw ideograph in an IRI path. Such a match is repaired only
+// when its source was cut the same way and went on with the same text.
+const IDEOGRAPH = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const CONT_SRC =
+  "[^\\s<>\"'`\\\\" +
+  "\u2018\u2019\u201c\u201d\u2014\u2026\u3000-\u303f\uff00-\uffef]*";
+const CONT_MAX = 256;
+const CLOSERS = ")]}>" + TRAIL;
+
+function count(s: string, ch: string): number {
+  let n = 0;
+  for (const c of s) if (c === ch) n++;
+  return n;
+}
+
+export function cutInside(u: string, text: string, end: number): boolean {
+  const nxt = text.slice(end, end + 1);
+  if (nxt === ")") return count(u, "(") > count(u, ")");
+  return nxt !== "" && IDEOGRAPH.test(nxt);
+}
+
+export function continuation(text: string, end: number): string {
+  const re = new RegExp(CONT_SRC, "y");
+  re.lastIndex = end;
+  const m = re.exec(text);
+  return (m ? m[0] : "").slice(0, CONT_MAX);
+}
+
+function sameContinuation(replyCont: string, sourceConts: Set<string>): boolean {
+  for (const c of sourceConts) {
+    if (replyCont.startsWith(c) && [...replyCont.slice(c.length)].every((ch) => CLOSERS.includes(ch))) return true;
+  }
+  return false;
 }
 
 export function key(u: string): string {
@@ -53,6 +90,8 @@ export class SourceIndex {
   readonly exact = new Set<string>();
   readonly trusted = new Set<string>();
   readonly byKey = new Map<string, Set<string>>();
+  /** Source URL -> what followed it where the match stopped inside the URL. */
+  readonly continuations = new Map<string, Set<string>>();
 
   readonly maxUrls: number;
 
@@ -82,7 +121,21 @@ export class SourceIndex {
   }
 
   addText(text: string, trusted = true): number {
-    return this.addUrls(extract(text), trusted);
+    if (!text) return 0;
+    const t = text.replaceAll("\\/", "/");
+    let n = 0;
+    for (const m of t.matchAll(urlRe())) {
+      const raw = m[0];
+      const u = strip(raw);
+      n += this.addUrls([u], trusted);
+      const end = m.index! + raw.length;
+      if (this.exact.has(u) && raw === u && cutInside(u, t, end)) {
+        let conts = this.continuations.get(u);
+        if (!conts) this.continuations.set(u, (conts = new Set()));
+        if (conts.size < 16) conts.add(continuation(t, end));
+      }
+    }
+    return n;
   }
 
   /** Add every string found anywhere inside a JSON-shaped value. */
@@ -123,7 +176,7 @@ export function restoresSlashes(replyUrl: string, sourceUrl: string): boolean {
 export function repair(text: string, index: SourceIndex): [string, RepairEvent[]] {
   const events: RepairEvent[] = [];
   if (!text || index.exact.size === 0) return [text, events];
-  const out = text.replace(urlRe(), (raw) => {
+  const out = text.replace(urlRe(), (raw: string, offset: number) => {
     const u = strip(raw);
     const tail = raw.slice(u.length);
     if (index.trusted.has(u)) return raw;
@@ -148,6 +201,17 @@ export function repair(text: string, index: SourceIndex): [string, RepairEvent[]
     if ((userOnly || typed) && !restoresSlashes(u, src)) {
       events.push({ kind: "wrong_direction", url: u, candidate: src });
       return raw;
+    }
+    const end = offset + raw.length;
+    if (raw === u && cutInside(u, text, end)) {
+      const conts = index.continuations.get(src);
+      // A ")" of the URL's own: the source must have gone on the same way. An
+      // ideograph: usually text glued onto the link, unless the source itself
+      // went on with ideographs, then those must match too.
+      if ((conts || text[end] === ")") && !sameContinuation(continuation(text, end), conts ?? new Set())) {
+        events.push({ kind: "truncated", url: u, candidate: src });
+        return raw;
+      }
     }
     events.push({ kind: "repaired", from: u, to: src, source: userOnly ? "user" : "trusted" });
     return src + tail;

@@ -217,3 +217,50 @@ def test_user_typed_slash_not_turned_into_trusted_hyphens():
 def test_not_date_event():
     got, events = _fix("https://d.example.com/a/b-c", "https://d.example.com/a-b/c")
     assert got == "https://d.example.com/a-b/c" and events[0]["kind"] == "not_date"
+
+
+# A match that stops inside the URL (its own ")" or a raw ideograph) is only
+# repaired when the source went on the same way; otherwise a source prefix would
+# be spliced onto a suffix that never appeared anywhere.
+PAREN_SRC = "https://example.org/2025/11/19/a(1)?id=1"
+PAREN_BAD = "https://example.org/2025-11-19/a(1)"
+
+
+def test_own_paren_with_other_suffix_not_spliced():
+    got, events = _fix(f"see {PAREN_SRC}", f"go {PAREN_BAD}?id=2")
+    assert got == f"go {PAREN_BAD}?id=2"
+    assert [e["kind"] for e in events] == ["truncated"]
+
+
+def test_own_paren_with_same_suffix_repaired():
+    got, events = _fix(f"see {PAREN_SRC}", f"go {PAREN_BAD}?id=1 ok")
+    assert got == f"go {PAREN_SRC} ok"
+    assert events[0]["kind"] == "repaired"
+    got, _ = _fix(f"see {PAREN_SRC}", f"[x]({PAREN_BAD}?id=1).")
+    assert got == f"[x]({PAREN_SRC})."
+
+
+def test_own_paren_unknown_to_source_not_spliced():
+    # The source URL has no ")" after it, so the reply's ")?id=2" is its own.
+    got, events = _fix("https://example.org/2025/11/19/a(1", f"{PAREN_BAD}?id=2")
+    assert got == f"{PAREN_BAD}?id=2"
+    assert events[0]["kind"] == "truncated"
+
+
+def test_ideograph_path_with_other_suffix_not_spliced():
+    src = '{"url": "https://example.org/news/2025/11/19/甲"}'
+    got, events = _fix(src, "https://example.org/news/2025-11-19/乙")
+    assert got == "https://example.org/news/2025-11-19/乙"
+    assert events[0]["kind"] == "truncated"
+
+
+def test_ideograph_path_with_same_suffix_repaired():
+    src = '{"url": "https://example.org/news/2025/11/19/甲"}'
+    got, _ = _fix(src, "见https://example.org/news/2025-11-19/甲。")
+    assert got == "见https://example.org/news/2025/11/19/甲。"
+
+
+def test_text_glued_after_url_still_repaired_when_source_was_not_cut():
+    got, events = _fix(f'"{SRC}"', f"链接{BROKEN}中文说明")
+    assert got == f"链接{SRC}中文说明"
+    assert events[0]["kind"] == "repaired"
