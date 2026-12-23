@@ -279,3 +279,11 @@ def test_long_continuation_never_spliced():
     got, events = _fix(f"see {base}1", base.replace("2025/11/19", "2025-11-19") + "2")
     assert events[0]["kind"] == "truncated"
     assert got.endswith("2") and "2025-11-19" in got
+
+
+def test_long_continuation_differing_after_a_closer_never_spliced():
+    for sep in ".)?":
+        base = "https://example.org/2025/11/19/a(1)" + "a" * 255
+        got, events = _fix(f"see {base}{sep}1", base.replace("2025/11/19", "2025-11-19") + f"{sep}2")
+        assert events[0]["kind"] == "truncated", sep
+        assert "2025-11-19" in got

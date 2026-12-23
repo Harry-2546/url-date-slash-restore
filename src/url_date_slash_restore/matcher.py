@@ -69,7 +69,8 @@ def _continuation(text: str, end: int) -> str:
     """What follows a cut match, without the punctuation or closing brackets that
     may end it in prose or Markdown. Longer than _CONT_MAX: kept one char over the
     limit, so it never compares equal and the match is left alone."""
-    return _CONT_RE.match(text, end).group(0)[:_CONT_MAX + 1].rstrip(_CLOSERS)
+    c = _CONT_RE.match(text, end).group(0).rstrip(_CLOSERS)
+    return c if len(c) <= _CONT_MAX else c[:_CONT_MAX + 1]
 
 
 def _same_continuation(reply_cont: str, source_conts: Set[str]) -> bool:

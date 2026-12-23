@@ -108,3 +108,11 @@ test("a continuation over the limit is never spliced", () => {
   const [, events] = repair(base.replace("2025/11/19", "2025-11-19") + "2", idx(`see ${base}1`));
   assert.equal(events[0].kind, "truncated");
 });
+
+test("a long continuation differing after a closer is never spliced", () => {
+  for (const sep of [".", ")", "?"]) {
+    const base = "https://example.org/2025/11/19/a(1)" + "a".repeat(255);
+    const [, events] = repair(base.replace("2025/11/19", "2025-11-19") + `${sep}2`, idx(`see ${base}${sep}1`));
+    assert.equal(events[0].kind, "truncated", sep);
+  }
+});
