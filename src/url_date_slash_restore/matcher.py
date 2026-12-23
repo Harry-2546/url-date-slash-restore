@@ -104,7 +104,7 @@ class SourceIndex:
         self.by_key: Dict[str, Set[str]] = {}
         # Source URL -> what followed it where the match stopped inside the URL.
         self.continuations: Dict[str, Set[str]] = {}
-        # Source URLs also seen whole (not cut at an ideograph): text glued onto
+        # Source URLs also seen whole (not cut inside at all): text glued onto
         # such a URL in a reply is still taken as text, not as more URL.
         self.seen_whole: Set[str] = set()
         self.max_urls = max_urls
@@ -139,9 +139,10 @@ class SourceIndex:
             raw = m.group(0)
             u = _strip(raw)
             n += self.add_urls([u], trusted)
-            if u in self.exact and not _IDEOGRAPH.match(text, m.end()):
+            cut = _cut_inside(raw, text, m.end())
+            if u in self.exact and not cut:
                 self.seen_whole.add(u)
-            if u in self.exact and _cut_inside(raw, text, m.end()):
+            if u in self.exact and cut:
                 conts = self.continuations.setdefault(u, set())
                 if len(conts) < 16:
                     # From the end of u: trailing ".,;:!?" stripped off u belong to the rest.

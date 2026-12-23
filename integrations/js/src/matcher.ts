@@ -103,7 +103,7 @@ export class SourceIndex {
   readonly byKey = new Map<string, Set<string>>();
   /** Source URL -> what followed it where the match stopped inside the URL. */
   readonly continuations = new Map<string, Set<string>>();
-  /** Source URLs also seen whole (not cut at an ideograph): text glued onto
+  /** Source URLs also seen whole (not cut inside at all): text glued onto
    * such a URL in a reply is still taken as text, not as more URL. */
   readonly seenWhole = new Set<string>();
 
@@ -143,8 +143,9 @@ export class SourceIndex {
       const u = strip(raw);
       n += this.addUrls([u], trusted);
       const end = m.index! + raw.length;
-      if (this.exact.has(u) && !IDEOGRAPH.test(t.slice(end, end + 1))) this.seenWhole.add(u);
-      if (this.exact.has(u) && cutInside(raw, t, end)) {
+      const cut = cutInside(raw, t, end);
+      if (this.exact.has(u) && !cut) this.seenWhole.add(u);
+      if (this.exact.has(u) && cut) {
         let conts = this.continuations.get(u);
         if (!conts) this.continuations.set(u, (conts = new Set()));
         // From the end of u: trailing ".,;:!?" stripped off u belong to the rest.
